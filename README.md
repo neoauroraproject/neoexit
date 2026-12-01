@@ -124,12 +124,13 @@ UDP هم رد می‌شود (تماس صوتی، بازی، QUIC؛ SOCKS5 UDP AS
 
 | | |
 |---|---|
-| `neoexit` | menu: update, password, status, install / repair, uninstall |
-| `neoexit update` | install the latest release and restart |
-| `neoexit password` | set a new random panel password |
-| `neoexit info` | panel address and proxy port |
+| `neoexit` | menu (↑↓ and Enter): status, restart, start / stop, panel login, logs, update, install / repair, uninstall |
+| `neoexit password NEW` | set the panel password to NEW (`--user NAME` changes the user name too); without NEW, a random one |
+| `neoexit restart` | restart the service (`start` / `stop` too) |
 | `neoexit status` | services and exits, in the terminal |
-| `neoexit restart` | restart the service |
+| `neoexit logs` | the service's last log lines (`-n 200` for more) |
+| `neoexit info` | panel address, user name and proxy port |
+| `neoexit update` | install the latest release and restart |
 | `neoexit uninstall` | remove NeoExit (`--keep-config` keeps the settings) |
 
 <div dir="rtl">
@@ -187,7 +188,7 @@ UDP هم رد می‌شود (تماس صوتی، بازی، QUIC؛ SOCKS5 UDP AS
 </table>
 
 <p><sub><b>More from NeoProject</b></sub><br>
-<a href="https://github.com/neoauroraproject/hmpanel">HMPanel</a> · <a href="https://github.com/neoauroraproject/neotunnel">NeoTunnel</a> · <a href="https://github.com/neoauroraproject/Neo-Uptime">NeoUptime</a> · <a href="https://github.com/neoauroraproject/neopaste">NeoPaste</a> · <a href="https://github.com/neoauroraproject/NeoTemplate">NeoTemplate</a> · <a href="https://github.com/neoauroraproject/NeoConfig">NeoConfig</a> · <a href="https://github.com/neoauroraproject/neocheck">NeoCheck</a> · <a href="https://neoproject.dev/projects"><b>All projects</b></a></p>
+<a href="https://github.com/neoauroraproject/hmpanel">HMPanel</a> · <a href="https://github.com/neoauroraproject/neotunnel">NeoTunnel</a> · <a href="https://github.com/neoauroraproject/Neo-Uptime">NeoUptime</a> · <a href="https://github.com/neoauroraproject/neopaste">NeoPaste</a> · <a href="https://github.com/neoauroraproject/NeoTemplate">NeoTemplate</a> · <a href="https://github.com/neoauroraproject/NeoConfig">NeoConfig</a> · <a href="https://github.com/neoauroraproject/neocheck">NeoCheck</a> · <a href="https://github.com/neoauroraproject/3xfactor">3xFactor</a> · <a href="https://neoproject.dev/projects"><b>All projects</b></a></p>
 
 <p>⭐ If NeoExit is useful to you, give it a star.</p>
 

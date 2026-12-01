@@ -321,6 +321,19 @@ func (s *Store) Update(f func(c *Config) error) error {
 	return s.save()
 }
 
+// SetLogin sets the panel user name (when not empty) and password and
+// saves. Unlike Update it skips Validate: a login reset must work even
+// when something else in the settings is off.
+func (s *Store) SetLogin(user, pass string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if u := strings.TrimSpace(user); u != "" {
+		s.cfg.Panel.User = u
+	}
+	s.cfg.Panel.SetPassword(pass)
+	return s.save()
+}
+
 func (s *Store) save() error {
 	b, _ := json.MarshalIndent(s.cfg, "", "  ")
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {

@@ -30,7 +30,7 @@ import (
 	"neoexit/internal/web"
 )
 
-var version = "1.5.0-dev"
+var version = "1.5.1-dev"
 
 func defaultDir() string {
 	if runtime.GOOS == "linux" {
@@ -42,14 +42,14 @@ func defaultDir() string {
 func main() {
 	log.SetFlags(0)
 	if len(os.Args) < 2 {
-		if isTerminal(os.Stdin) && isTerminal(os.Stdout) {
+		if isTerminal(os.Stdin) {
 			menu(defaultDir(), web.SocketPath, false)
 			return
 		}
 		usage()
 		os.Exit(2)
 	}
-	cmd := os.Args[1]
+	cmd := strings.TrimLeft(os.Args[1], "-")
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	dir := fs.String("dir", defaultDir(), "settings folder")
 	plain := fs.Bool("http", false, "panel over plain HTTP (local testing only)")
@@ -57,7 +57,19 @@ func main() {
 	psiphonBin := fs.String("psiphon", "", "install: the Psiphon client to use (for a server that can't download it)")
 	asJSON := fs.Bool("json", false, "install: print the result as JSON")
 	keep := fs.Bool("keep-config", false, "uninstall: keep the settings")
-	fs.Parse(os.Args[2:])
+	user := fs.String("user", "", "password: also set the panel user name")
+	lines := fs.Int("n", 80, "logs: how many lines")
+	// Flags and plain arguments in any order: "password NEW --user x".
+	var args []string
+	rest := os.Args[2:]
+	for {
+		fs.Parse(rest)
+		if fs.NArg() == 0 {
+			break
+		}
+		args = append(args, fs.Arg(0))
+		rest = fs.Args()[1:]
+	}
 	cfgPath := filepath.Join(*dir, "config.json")
 
 	switch cmd {
@@ -79,8 +91,12 @@ func main() {
 		}
 	case "menu":
 		menu(*dir, *sock, *plain)
-	case "password":
-		if err := resetPassword(cfgPath, *plain); err != nil {
+	case "password", "passwd", "pass":
+		pass := ""
+		if len(args) > 0 {
+			pass = args[0]
+		}
+		if err := setLogin(cfgPath, *sock, *user, pass, *plain); err != nil {
 			log.Fatal(err)
 		}
 	case "update":
@@ -88,7 +104,15 @@ func main() {
 			log.Fatal(err)
 		}
 	case "restart":
-		if err := restartService(); err != nil {
+		if err := serviceDo("restart"); err != nil {
+			log.Fatal(err)
+		}
+	case "start", "stop":
+		if err := serviceDo(cmd); err != nil {
+			log.Fatal(err)
+		}
+	case "logs", "log":
+		if err := showLogs(*lines); err != nil {
 			log.Fatal(err)
 		}
 	case "info":
@@ -101,6 +125,8 @@ func main() {
 		status(*sock)
 	case "version":
 		fmt.Println(version)
+	case "help", "h":
+		usage()
 	default:
 		usage()
 		os.Exit(2)
@@ -108,18 +134,22 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprint(os.Stderr, `neoexit <command>   (or just "neoexit" for a menu)
+	fmt.Fprint(os.Stderr, `neoexit <command>   (or just "neoexit" for the menu)
 
-  init      create the settings and print the panel address and password
-  run       run the service (systemd does this)
+  menu      the interactive menu
+  status    print what the running service sees
+  restart   restart the service
+  start     start the service
+  stop      stop the service
+  logs      the service's last log lines (-n 200 for more)
+  info      print the panel address and user name
+  password  set the panel password: "neoexit password NEW" sets NEW,
+            "neoexit password" a random one; --user NAME changes the user too
+  update    install the latest release and restart the service
   install   set this program up as the service (keeps existing settings)
   uninstall remove the service, the program and (without --keep-config) the settings
-  update    install the latest release and restart the service
-  restart   restart the service
-  menu      the interactive menu
-  info      print the panel address
-  password  set a new random panel password and print it
-  status    print what the running service sees
+  init      create the settings and print the panel address and password
+  run       run the service (systemd does this)
   version   print the version
 `)
 }

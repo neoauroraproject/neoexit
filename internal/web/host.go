@@ -144,23 +144,23 @@ func (a *App) panelAsset(w http.ResponseWriter, r *http.Request) {
 	w.Write(b)
 }
 
-// resetPassword sets a new random panel password (and the user name, when
-// given) and returns it: root may, without the old one.
+// resetPassword sets the panel password (the one given, else a random
+// one) and the user name, when given, and returns them: root may, without
+// the old one. It also lifts the lockout after wrong passwords.
 func (a *App) resetPassword(w http.ResponseWriter, r *http.Request) {
-	var in struct{ User string }
+	var in struct{ User, Pass string }
 	json.NewDecoder(r.Body).Decode(&in)
-	pass := config.RandomString(14)
-	err := a.Store.Update(func(c *config.Config) error {
-		if u := strings.TrimSpace(in.User); u != "" {
-			c.Panel.User = u
-		}
-		c.Panel.SetPassword(pass)
-		return nil
-	})
-	if err != nil {
+	pass := in.Pass
+	if pass == "" {
+		pass = config.RandomString(14)
+	}
+	if err := a.Store.SetLogin(in.User, pass); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	a.failMu.Lock()
+	a.fails = nil
+	a.failMu.Unlock()
 	writeJSON(w, map[string]string{"user": a.Store.Get().Panel.User, "password": pass})
 }
 
