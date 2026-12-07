@@ -3,6 +3,7 @@
 package web
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"embed"
@@ -20,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"neoexit/internal/check"
 	"neoexit/internal/config"
 	"neoexit/internal/engine"
 	"neoexit/internal/hola"
@@ -82,6 +84,7 @@ func (a *App) panelAPI(panel bool) *http.ServeMux {
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/state", a.state)
 	api.HandleFunc("POST /api/check", a.checkNow)
+	api.HandleFunc("POST /api/inspect", a.inspect)
 	api.HandleFunc("POST /api/exits", a.addExit)
 	api.HandleFunc("PUT /api/exits/{id}", a.editExit)
 	api.HandleFunc("DELETE /api/exits/{id}", a.deleteExit)
@@ -724,3 +727,31 @@ func writeErr(w http.ResponseWriter, code int, msg string) {
 }
 
 var _ = os.Getenv
+
+// inspect opens a service's test pages through one exit now and returns
+// what came back: status, title, what the page shows and its code, and
+// how it was read.
+func (a *App) inspect(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Exit    string `json:"exit"`
+		Service string `json:"service"`
+	}
+	if json.NewDecoder(r.Body).Decode(&in) != nil {
+		writeErr(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	cfg := a.Store.Get()
+	i := slices.IndexFunc(cfg.Services, func(s config.Service) bool { return s.ID == in.Service })
+	if i < 0 {
+		writeErr(w, http.StatusNotFound, "این سرویس نیست")
+		return
+	}
+	d := a.Engine.Dialer(in.Exit)
+	if d == nil {
+		writeErr(w, http.StatusConflict, "این خروجی الان وصل نیست")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	writeJSON(w, check.Inspect(ctx, d.DialContext, a.Engine.Probes(cfg.Services[i])))
+}

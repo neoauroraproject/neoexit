@@ -672,9 +672,50 @@ function openService(id) {
     sv.id === "youtube" ? h("p", { class: "hint" }, "تست YouTube این است که آیا Premium (تنها راه مطمئن بی‌تبلیغ شدن) از کشور آن خروجی فروخته می‌شود. «بدون Premium» یعنی خود یوتیوب کار می‌کند ولی Premium آنجا نیست.") : null,
     sv.id === "instagram" ? h("p", { class: "hint" }, "فقط باز شدن اینستاگرام تست می‌شود. موزیک اینستاگرام به کشوری بستگی دارد که اینستاگرام شما را در آن می‌بیند؛ بدون ورود به حساب نمی‌شود دقیق تستش کرد.") : null,
     sv.enabled ? h("div", { class: "field" }, h("span", {}, "از کدام خروجی برود"), choices) : null,
+    inspector(sv),
     h("h3", { class: "card-title", style: "margin-top:.4rem" }, "اسم و دامنه‌ها"),
     serviceEditor(sv));
   if (!d.open) d.showModal();
+}
+
+// "What did the site answer": opens the service's test pages through one
+// exit now and shows each answer, how it was read, the text the page
+// shows and its code.
+function inspector(sv) {
+  const up = S.exits.filter((x) => x.enabled && !liveExit(x.id).err);
+  if (!up.length) return null;
+  const sel = h("select", { "aria-label": "خروجی برای بررسی" }, up.map((x) => h("option", { value: x.id }, x.name)));
+  const cur = liveSvc(sv.id).exit;
+  if (cur && up.some((x) => x.id === cur)) sel.value = cur;
+  const out = h("div", { class: "inspect", "aria-live": "polite" });
+  const go = h("button", { class: "pill", type: "button", onclick: async () => {
+    go.disabled = true;
+    fill(out, h("p", { class: "hint" }, "در حال باز کردن صفحه‌ها…"));
+    try {
+      const answers = await api("POST", "inspect", { exit: sel.value, service: sv.id });
+      fill(out, (answers || []).map((a) => answerView(sv, a)));
+    } catch (e) {
+      fill(out, h("p", { class: "bad" }, e.message));
+    } finally { go.disabled = false; }
+  } }, "باز کن و ببین");
+  return h("div", { class: "field" },
+    h("span", {}, "جواب سایت را ببینید"),
+    h("p", { class: "hint", style: "margin-top:0" }, "صفحه‌های تست این سرویس همین الان از خروجی انتخابی باز می‌شود و کل صفحه خوانده می‌شود: کد وضعیت، عنوان، متنی که صفحه نشان می‌دهد و کد کامل آن، و اینکه چرا باز یا بسته حساب شد."),
+    h("div", { class: "inspect-bar" }, sel, go), out);
+}
+function answerView(sv, a) {
+  const word = a.state === "unseen" ? "دیده نشد" : stateWord(sv.id, a.state) || a.state;
+  const kb = (n) => (n / 1024).toFixed(n < 10240 ? 1 : 0) + " KB";
+  return h("article", { class: "answer" },
+    h("div", { class: "answer-head" }, h("i", { class: "dot " + (a.state === "unseen" ? "" : a.state) }), h("b", {}, word),
+      ltr(a.url + (a.final && a.final !== a.url ? "  →  " + a.final : ""), "answer-url")),
+    a.status ? h("small", { class: "muted" }, ltr(`${a.status} · ${a.type || "?"} · ${kb(a.size)} · ${a.ms} ms`)) : null,
+    a.title ? h("p", {}, h("span", { class: "muted" }, "عنوان: "), ltr(a.title)) : null,
+    a.detail ? h("p", { class: "answer-why", dir: "ltr" }, a.detail) : null,
+    a.text ? h("details", {}, h("summary", {}, "متنی که صفحه نشان می‌دهد"), h("pre", { dir: "auto" }, a.text)) : null,
+    a.source ? h("details", {}, h("summary", {}, "کد صفحه" + (a.size > a.source.length ? " (" + kb(a.source.length) + " اول از " + kb(a.size) + ")" : "")),
+      h("button", { class: "pill ghost", type: "button", onclick: () => copy(a.source) }, icon("copy"), "کپی"),
+      h("pre", { dir: "ltr" }, a.source)) : null);
 }
 
 /* ---------- exit menu ---------- */

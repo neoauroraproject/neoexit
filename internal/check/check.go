@@ -17,7 +17,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"slices"
 	"strings"
 	"time"
 )
@@ -48,7 +47,8 @@ type Probe struct {
 // Rule matches when all its non-empty fields match.
 type Rule struct {
 	Status   int    `json:"status,omitempty"`
-	Body     string `json:"body,omitempty"`     // substring of the body, any case
+	Body     string `json:"body,omitempty"`     // substring of the page's source, any case
+	Text     string `json:"text,omitempty"`     // substring of what the page shows (not its scripts), any case
 	Location string `json:"location,omitempty"` // substring of the redirect or final URL
 	Header   string `json:"header,omitempty"`   // "Name: value-substring"
 }
@@ -136,18 +136,14 @@ var Builtin = map[string][]Probe{
 }
 
 // Generic is the test for a service added in the panel: its first domain
-// must open, and must not say it's unavailable in this country.
+// is opened and the whole page read, as for every service (judge): a
+// block message in what the page shows, a redirect to an "unavailable"
+// page, a 451, or a block on the IP.
 func Generic(domains []string) []Probe {
 	if len(domains) == 0 {
 		return nil
 	}
-	return []Probe{{
-		URL:    "https://" + domains[0] + "/",
-		Follow: true,
-		Geo: []Rule{{Body: "not available in your country"}, {Body: "not available in your region"},
-			{Body: "isn't available in your country"}, {Body: "isn't available in your region"}, {Status: 451}},
-		Challenge: append([]Rule{{Location: "google.com/sorry"}, {Status: 429}}, cfChallenge...),
-	}}
+	return []Probe{{URL: "https://" + domains[0] + "/", Follow: true}}
 }
 
 // LoadProbes returns the built-in probes, replaced per service by any in
@@ -200,7 +196,7 @@ func get(ctx context.Context, c *http.Client, url string) (*http.Response, strin
 		return nil, "", err
 	}
 	defer resp.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 512<<10))
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxPage))
 	return resp, string(b), nil
 }
 
@@ -249,7 +245,10 @@ type Result struct {
 }
 
 // Service runs a service's probes through dial. The worst answer wins: a
-// geo block on any probe means the service won't work from here.
+// geo block on any probe means the service won't work from here. A
+// browser check (Cloudflare's "Just a moment") hides the site: such a
+// probe counts only when no other one saw the site, and then as open,
+// saying so, since a browser passes it.
 func Service(ctx context.Context, dial Dial, probes []Probe) Result {
 	r := Result{State: OK, At: time.Now()}
 	start := time.Now()
@@ -257,85 +256,68 @@ func Service(ctx context.Context, dial Dial, probes []Probe) Result {
 		r.State, r.Detail = Error, "no test for this service"
 		return r
 	}
-	errs := 0
+	errs, seen := 0, 0
+	hidden := ""
 	for _, p := range probes {
-		state, detail := run(ctx, dial, p)
+		var state, detail string
+		if pg, err := fetch(ctx, dial, p); err != nil {
+			state, detail = Error, shortErr(err).Error()
+		} else {
+			state, detail = judge(p, pg)
+		}
 		switch state {
 		case Geo:
+			seen++
 			r.State, r.Detail = Geo, detail
 		case Challenge:
+			seen++
 			if r.State != Geo {
 				r.State, r.Detail = Challenge, detail
 			}
+		case unseen:
+			hidden = detail
 		case Error:
 			errs++
 			if r.Detail == "" {
 				r.Detail = detail
 			}
+		default:
+			seen++
 		}
 	}
-	if errs == len(probes) {
+	switch {
+	case seen == 0 && hidden != "":
+		r.State, r.Detail = OK, hidden+": a browser check a real browser passes; the site itself wasn't seen"
+	case errs == len(probes):
 		r.State = Error
 	}
 	r.Ms = int(time.Since(start).Milliseconds())
 	return r
 }
 
-func run(ctx context.Context, dial Dial, p Probe) (string, string) {
-	resp, body, err := get(ctx, client(dial, p.Follow), p.URL)
-	if err != nil {
-		return Error, shortErr(err).Error()
-	}
-	loc := resp.Header.Get("Location")
-	if resp.Request != nil && resp.Request.URL != nil {
-		loc += " " + resp.Request.URL.String()
-	}
-	low := strings.ToLower(body)
-	for _, r := range p.Geo {
-		if r.match(resp, low, loc) {
-			return Geo, describe(p.URL, resp)
-		}
-	}
-	for _, r := range p.Challenge {
-		if r.match(resp, low, loc) {
-			return Challenge, describe(p.URL, resp)
-		}
-	}
-	if resp.StatusCode >= 500 {
-		return Error, describe(p.URL, resp)
-	}
-	if len(p.Expect) > 0 && !slices.ContainsFunc(p.Expect, func(r Rule) bool { return r.match(resp, low, loc) }) {
-		return Geo, describe(p.URL, resp) + ", the app didn't load (another page came back)"
-	}
-	return OK, ""
-}
-
-func (r Rule) match(resp *http.Response, lowBody, loc string) bool {
-	if r.Status == 0 && r.Body == "" && r.Location == "" && r.Header == "" {
+func (r Rule) match(pg *Page) bool {
+	if r.Status == 0 && r.Body == "" && r.Text == "" && r.Location == "" && r.Header == "" {
 		return false
 	}
-	if r.Status != 0 && resp.StatusCode != r.Status {
+	if r.Status != 0 && pg.Status != r.Status {
 		return false
 	}
-	if r.Body != "" && !strings.Contains(lowBody, strings.ToLower(r.Body)) {
+	if r.Body != "" && !strings.Contains(pg.low, strings.ToLower(r.Body)) {
 		return false
 	}
-	if r.Location != "" && !strings.Contains(loc, r.Location) {
+	if r.Text != "" && !strings.Contains(pg.lowTxt, strings.ToLower(r.Text)) {
+		return false
+	}
+	if r.Location != "" && !strings.Contains(pg.loc, r.Location) {
 		return false
 	}
 	if r.Header != "" {
 		name, val, _ := strings.Cut(r.Header, ":")
-		if !strings.Contains(strings.ToLower(resp.Header.Get(strings.TrimSpace(name))), strings.ToLower(strings.TrimSpace(val))) {
+		if !strings.Contains(strings.ToLower(pg.resp.Header.Get(strings.TrimSpace(name))), strings.ToLower(strings.TrimSpace(val))) {
 			return false
 		}
 	}
 	return true
-}
-
-func describe(url string, resp *http.Response) string {
-	host := strings.TrimPrefix(strings.TrimPrefix(url, "https://"), "http://")
-	host, _, _ = strings.Cut(host, "/")
-	return host + " → " + resp.Status
 }
 
 func shortErr(err error) error {

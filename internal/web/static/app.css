@@ -630,3 +630,17 @@ pre.notes { margin: 0.8rem 0 0; padding: 0.8rem 1rem; max-height: 220px; overflo
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: 0ms !important; }
 }
+
+/* the service dialog's "what did the site answer" */
+.inspect-bar { display: flex; gap: 0.5rem; align-items: center; }
+.inspect-bar select { flex: 1; min-width: 0; }
+.inspect { display: grid; gap: 0.6rem; margin-top: 0.6rem; }
+.answer { border: 1px solid var(--line); border-radius: 14px; padding: 0.7rem 0.9rem; display: grid; gap: 0.35rem; min-width: 0; }
+.answer-head { display: flex; gap: 0.45rem; align-items: center; flex-wrap: wrap; }
+.answer-url { font-size: 0.78rem; color: var(--muted); overflow-wrap: anywhere; }
+.answer-why { font-size: 0.8rem; overflow-wrap: anywhere; text-align: left; }
+.answer details summary { cursor: pointer; font-size: 0.82rem; color: var(--muted); }
+.answer pre { margin-top: 0.4rem; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  font: 0.72rem/1.5 ui-monospace, Consolas, monospace; background: var(--tile); border: 1px solid var(--line); border-radius: 10px; padding: 0.6rem; }
+.answer pre[dir="ltr"] { text-align: left; }
+.inspect .bad { color: var(--geo); }

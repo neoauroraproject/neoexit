@@ -372,11 +372,7 @@ func (e *Engine) checkExit(ctx context.Context, cfg config.Config, x config.Exit
 			go func(s config.Service) {
 				defer wg.Done()
 				sctx, cancel := context.WithTimeout(ctx, 40*time.Second)
-				probes := e.probes[s.ID]
-				if len(probes) == 0 {
-					probes = check.Generic(s.Domains)
-				}
-				r := check.Service(sctx, d.DialContext, probes)
+				r := check.Service(sctx, d.DialContext, e.Probes(s))
 				cancel()
 				mu.Lock()
 				results[s.ID] = r
@@ -655,6 +651,15 @@ func (downDialer) DialContext(context.Context, string, string) (net.Conn, error)
 	return nil, errors.New("this proxy's exit is down")
 }
 func (downDialer) Close() error { return nil }
+
+// Probes are the tests of a service: its own, or else its first domain's
+// page (check.Generic).
+func (e *Engine) Probes(s config.Service) []check.Probe {
+	if p := e.probes[s.ID]; len(p) > 0 {
+		return p
+	}
+	return check.Generic(s.Domains)
+}
 
 // DialVia dials through one exit (for the panel's "test" and the local API).
 func (e *Engine) Dialer(id string) exit.Dialer {
