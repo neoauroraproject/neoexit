@@ -74,7 +74,15 @@ func TestDecide(t *testing.T) {
 		{"udp ports", route.Request{Host: "1.1.1.1", Port: 6881, Network: "udp"}, route.Decision{Target: "block", Rule: "rule:udp"}},
 		{"udp rule, tcp", route.Request{Host: "1.1.1.1", Port: 6881, Network: "tcp"}, route.Decision{Target: "warp", Rule: "default"}},
 		{"cidr", route.Request{Host: "203.0.113.9", Port: 443, Network: "tcp"}, route.Decision{Target: "ipv6", Rule: "rule:net"}},
-		{"keyword", route.Request{Host: "mail.google.com", Port: 443, Network: "tcp"}, route.Decision{Target: "ipv4", Rule: "rule:google"}},
+		{"keyword", route.Request{Host: "www.google.com.tr", Port: 443, Network: "tcp"}, route.Decision{Target: "ipv4", Rule: "rule:google"}},
+		// Google's front is Gemini's: a rule can't send it another way.
+		{"google is gemini", route.Request{Host: "mail.google.com", Port: 443, Network: "tcp"}, route.Decision{Target: "warp", Rule: "service:gemini"}},
+		{"gemini sniffed", route.Request{Host: "142.250.185.78", Port: 443, Network: "tcp", Sniffed: "gemini.google.com"}, route.Decision{Target: "warp", Rule: "service:gemini"}},
+		// QUIC to Google with no name: refused, so it comes back over TCP.
+		{"quic to google", route.Request{Host: "142.250.185.78", Port: 443, Network: "udp", Protocol: "quic"}, route.Decision{Target: "block", Rule: "service:gemini-quic"}},
+		{"quic, named", route.Request{Host: "gemini.google.com", Port: 443, Network: "udp"}, route.Decision{Target: "warp", Rule: "service:gemini"}},
+		{"quic elsewhere", route.Request{Host: "1.1.1.1", Port: 443, Network: "udp"}, route.Decision{Target: "warp", Rule: "default"}},
+		{"tcp to google ip", route.Request{Host: "142.250.185.78", Port: 443, Network: "tcp"}, route.Decision{Target: "warp", Rule: "default"}},
 		{"rest", route.Request{Host: "example.org", Port: 443, Network: "tcp"}, route.Decision{Target: "warp", Rule: "default"}},
 	}
 	for _, c := range cases {

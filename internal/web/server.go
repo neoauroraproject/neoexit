@@ -22,6 +22,7 @@ import (
 
 	"neoexit/internal/config"
 	"neoexit/internal/engine"
+	"neoexit/internal/hola"
 	"neoexit/internal/opera"
 	"neoexit/internal/proxy"
 	"neoexit/internal/psiphon"
@@ -223,6 +224,7 @@ type exitView struct {
 type Choices struct {
 	Opera   []string `json:"opera"`
 	Psiphon []string `json:"psiphon"`
+	Hola    []string `json:"hola"`
 }
 
 type stateView struct {
@@ -276,7 +278,7 @@ func (a *App) state(w http.ResponseWriter, r *http.Request) {
 		Host:     Host(),
 		Snippet:  Snippet(cfg),
 		Settings: settingsView{cfg.CheckMinutes, cfg.SameCountry, cfg.AutoRotate, cfg.RotateHourly, cfg.Other, cfg.AllowPrivate},
-		Choices:  Choices{Opera: opera.Regions, Psiphon: psiphon.Countries},
+		Choices:  Choices{Opera: opera.Regions, Psiphon: psiphon.Countries, Hola: hola.Countries},
 		Update:   a.updateStatus(),
 		Routing:  a.routingState(cfg),
 	}
@@ -352,6 +354,9 @@ func (in exitInput) apply(x *config.Exit) {
 	if x.Kind == config.Opera && x.Region == "" {
 		x.Region = "EU"
 	}
+	if x.Kind == config.Hola && !slices.Contains(hola.Countries, x.Region) {
+		x.Region = "US"
+	}
 	if in.License != nil && *in.License != x.License {
 		x.License = strings.TrimSpace(*in.License)
 		if x.Kind == config.WARP {
@@ -404,6 +409,8 @@ func defaultName(kind string) string {
 		return "SOCKS5"
 	case config.Opera:
 		return "Opera"
+	case config.Hola:
+		return "Hola"
 	case config.Psiphon:
 		return "سایفون"
 	case config.SSH:

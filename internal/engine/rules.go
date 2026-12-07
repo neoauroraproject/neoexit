@@ -8,7 +8,8 @@ package engine
 //  2. a proxy set to one exit: that exit;
 //  3. the AI services, each through the exit the engine picked for it,
 //     and other AI sites (HMray "ai" lists) through the AI services' exit,
-//     so AI always opens whatever the rules below say;
+//     so AI always opens whatever the rules below say; QUIC to Google
+//     with no name is refused so it comes back over TCP (quicToGoogle);
 //  4. the table, top to bottom; a name no rule matched is then looked up
 //     and the table checked again with its address (IPIfNonMatch);
 //  5. the rest: the exit for other traffic, or direct.
@@ -123,7 +124,37 @@ func (e *Engine) Sniff() bool {
 var (
 	aiOnce sync.Once
 	aiSite *routing.Matcher
+
+	googleOnce sync.Once
+	googleIP   *routing.Matcher
 )
+
+// googleIPs are Google's addresses (HMray's "google" IP list).
+func googleIPs() *routing.Matcher {
+	googleOnce.Do(func() {
+		m, err := routing.Build(nil, []string{"ext:hmray-geoip.dat:google"})
+		if err != nil {
+			log.Printf("Google IP list: %v", err)
+		}
+		googleIP = m
+	})
+	return googleIP
+}
+
+// quicToGoogle: QUIC to a Google address whose name is unknown (the
+// client's side didn't read it). It may well be Gemini, and sent any way
+// but Gemini's it gets "not available in your country"; refused, the
+// browser retries over TCP, where the name is read and routed.
+func quicToGoogle(cfg config.Config, req route.Request, ip net.IP) bool {
+	if ip == nil || req.Network != "udp" || req.Port != 443 {
+		return false
+	}
+	if s := serviceFor(cfg.Services, "gemini.google.com"); s == nil {
+		return false
+	}
+	m := googleIPs()
+	return m != nil && m.MatchIP(ip)
+}
 
 // aiSites are AI sites beyond the services (HMray's "ai" lists).
 func aiSites() *routing.Matcher {
@@ -168,6 +199,9 @@ func (e *Engine) DecideWith(t *Table, req route.Request) route.Decision {
 		return route.Decision{Target: x, Rule: "exit"}
 	}
 	// 3. AI
+	if name == "" && quicToGoogle(cfg, req, ip) {
+		return route.Decision{Target: config.TargetBlock, Rule: "service:gemini-quic"}
+	}
 	if name != "" {
 		e.mu.Lock()
 		x, svc, ok := e.serviceExitLocked(cfg, name)

@@ -55,6 +55,19 @@ assert.ok(!by("neoexit-iran-2").domain && by("neoexit-iran-2").ip, "domain and I
 assert.strictEqual(c.routing.domainStrategy, "IPIfNonMatch", "IP rules need IPIfNonMatch");
 assert.ok(r.smartUsed);
 
+// Gemini on: QUIC to Google goes to NeoExit too, right after the AI rule.
+const gemRule = { type: "field", outboundTag: "neoexit", domain: ["domain:gemini.google.com", "domain:google.com"] };
+r = X.merge(template, { outbound, rule: gemRule, smart: true, cats: {} });
+c = JSON.parse(r.text);
+assert.deepStrictEqual(c.routing.rules.map((x) => x.ruleTag || x.outboundTag),
+  ["api", "blocked", "blocked", "neoexit-ai", "neoexit-ai-quic", "TR", "TR"]);
+const q = c.routing.rules.find((x) => x.ruleTag === "neoexit-ai-quic");
+assert.deepStrictEqual([q.outboundTag, q.network, q.port, q.ip], ["neoexit", "udp", "443", ["ext:hmray-geoip.dat:google"]]);
+assert.strictEqual(c.routing.domainStrategy, "IPIfNonMatch");
+// Without HMray's files (not smart) there is no IP list to name.
+r = X.merge(template, { outbound, rule: gemRule, smart: false, cats: {} });
+assert.ok(!JSON.parse(r.text).routing.rules.some((x) => x.ruleTag === "neoexit-ai-quic"));
+
 // No blackhole/freedom outbound: made, but never as the first outbound.
 const bare = JSON.stringify({ outbounds: [{ tag: "out", protocol: "vless" }] });
 r = X.merge(bare, { outbound, rule, smart: true, cats: { block: "@block", iran: "@direct" } });

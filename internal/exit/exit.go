@@ -16,6 +16,7 @@ import (
 
 	"neoexit/internal/config"
 	"neoexit/internal/dns"
+	"neoexit/internal/hola"
 	"neoexit/internal/opera"
 	"neoexit/internal/psiphon"
 	"neoexit/internal/warp"
@@ -35,7 +36,7 @@ type UDPDialer interface {
 // Slow kinds need the network (or a download) to start; the engine builds
 // them in the background.
 func Slow(kind string) bool {
-	return kind == config.Opera || kind == config.Psiphon || kind == config.SSH
+	return kind == config.Opera || kind == config.Hola || kind == config.Psiphon || kind == config.SSH
 }
 
 // Options are what some kinds need besides their settings.
@@ -50,6 +51,8 @@ func New(ctx context.Context, e config.Exit, o Options) (Dialer, error) {
 	switch e.Kind {
 	case config.Opera:
 		return opera.Start(ctx, e.Region)
+	case config.Hola:
+		return hola.Start(ctx, e.Region)
 	case config.Psiphon:
 		return psiphon.Start(ctx, o.DataDir, e.ID, e.Region)
 	case config.SSH:

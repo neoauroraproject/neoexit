@@ -614,20 +614,39 @@ func (e *Engine) rotate(ctx context.Context, id, why string) error {
 // serviceExitLocked is the exit for a host of an AI service: the one the
 // engine chose for it, or else the first that is up.
 func (e *Engine) serviceExitLocked(cfg config.Config, host string) (exitID, svc string, ok bool) {
-	for _, s := range cfg.Services {
-		if !s.Enabled || !matches(host, s.Domains) {
-			continue
-		}
-		if st := e.services[s.ID]; st != nil && e.dialers[st.Exit] != nil {
-			return st.Exit, s.ID, true
-		}
-		for _, x := range cfg.Exits {
-			if e.dialers[x.ID] != nil {
-				return x.ID, s.ID, true
-			}
+	s := serviceFor(cfg.Services, host)
+	if s == nil {
+		return "", "", false
+	}
+	if st := e.services[s.ID]; st != nil && e.dialers[st.Exit] != nil {
+		return st.Exit, s.ID, true
+	}
+	for _, x := range cfg.Exits {
+		if e.dialers[x.ID] != nil {
+			return x.ID, s.ID, true
 		}
 	}
 	return "", "", false
+}
+
+// serviceFor is the service a name belongs to: the one with the longest
+// matching domain, so youtubei.googleapis.com is YouTube's though Gemini
+// has googleapis.com. When that service is switched off the name is no
+// service's: it doesn't fall to a broader one.
+func serviceFor(services []config.Service, host string) *config.Service {
+	var best *config.Service
+	n := 0
+	for i := range services {
+		for _, d := range services[i].Domains {
+			if len(d) > n && (host == d || strings.HasSuffix(host, "."+d)) {
+				best, n = &services[i], len(d)
+			}
+		}
+	}
+	if best == nil || !best.Enabled {
+		return nil
+	}
+	return best
 }
 
 type downDialer struct{}
@@ -636,15 +655,6 @@ func (downDialer) DialContext(context.Context, string, string) (net.Conn, error)
 	return nil, errors.New("this proxy's exit is down")
 }
 func (downDialer) Close() error { return nil }
-
-func matches(host string, domains []string) bool {
-	for _, d := range domains {
-		if host == d || strings.HasSuffix(host, "."+d) {
-			return true
-		}
-	}
-	return false
-}
 
 // DialVia dials through one exit (for the panel's "test" and the local API).
 func (e *Engine) Dialer(id string) exit.Dialer {

@@ -130,6 +130,7 @@ const ART = {
   direct6: `<svg viewBox="0 0 48 48" fill="none"><rect x="10" y="9" width="28" height="12" rx="3" stroke="#2c2c2c" stroke-width="2"/><rect x="10" y="25" width="28" height="12" rx="3" fill="#2c2c2c"/><circle cx="16" cy="15" r="1.8" fill="#2c2c2c"/><circle cx="16" cy="31" r="1.8" fill="#ffd54d"/><path d="M24 15h9M24 31h9" stroke="#8b8d91" stroke-width="2" stroke-linecap="round"/><path d="M24 41v-4" stroke="#2c2c2c" stroke-width="2"/></svg>`,
   socks5: `<svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="14" fill="#ffd54d"/><path d="M18 20v-5m12 5v-5M15 20h18v4a9 9 0 0 1-18 0v-4zM24 33v6" stroke="#2c2c2c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   psiphon: `<svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="26" r="5" fill="#ffd54d" stroke="#2c2c2c" stroke-width="2"/><path d="M15.5 17.5a12 12 0 0 1 17 0M10.5 12.5a19 19 0 0 1 27 0" stroke="#2c2c2c" stroke-width="2" stroke-linecap="round"/><path d="M24 31v9" stroke="#2c2c2c" stroke-width="2" stroke-linecap="round"/></svg>`,
+  hola: `<svg viewBox="0 0 48 48" fill="none"><path d="M24 9c-8 0-14 6-14 14 0 10 14 17 14 17s14-7 14-17c0-8-6-14-14-14z" fill="#ffd54d" stroke="#2c2c2c" stroke-width="2"/><path d="M18 22c1.5 3 3.5 4.5 6 4.5s4.5-1.5 6-4.5" stroke="#2c2c2c" stroke-width="2" stroke-linecap="round"/><circle cx="19" cy="18" r="1.6" fill="#2c2c2c"/><circle cx="29" cy="18" r="1.6" fill="#2c2c2c"/></svg>`,
   opera: `<svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="14" stroke="#2c2c2c" stroke-width="2"/><ellipse cx="24" cy="24" rx="6" ry="14" stroke="#2c2c2c" stroke-width="2"/><path d="M10 24h28" stroke="#2c2c2c" stroke-width="2"/><circle cx="35" cy="13" r="5" fill="#ffd54d" stroke="#2c2c2c" stroke-width="2"/></svg>`,
   ssh: `<svg viewBox="0 0 48 48" fill="none"><rect x="8" y="11" width="32" height="26" rx="5" fill="#2c2c2c"/><path d="M15 21l5 4-5 4" stroke="#ffd54d" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M24 30h8" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>`,
   http: `<svg viewBox="0 0 48 48" fill="none"><rect x="9" y="12" width="30" height="24" rx="5" stroke="#2c2c2c" stroke-width="2"/><path d="M9 19h30" stroke="#2c2c2c" stroke-width="2"/><circle cx="14" cy="15.5" r="1.3" fill="#2c2c2c"/><path d="M17 27h14m-4-4 4 4-4 4" stroke="#2c2c2c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><rect x="28" y="7" width="12" height="7" rx="3.5" fill="#ffd54d"/></svg>`,
@@ -165,11 +166,11 @@ let view = "dashboard";
 const ui = { selected: undefined, zoom: 1, cx: 500, cy: 197, mapExpanded: false };
 
 const STATE_WORD = { ok: "باز", geo: "کشور بسته", challenge: "کپچا", error: "وصل نشد", down: "بسته" };
-const KIND_WORD = { warp: "WARP", socks5: "SOCKS5", http: "HTTP", direct4: "IPv4", direct6: "IPv6", psiphon: "سایفون", opera: "Opera", ssh: "SSH" };
+const KIND_WORD = { warp: "WARP", socks5: "SOCKS5", http: "HTTP", direct4: "IPv4", direct6: "IPv6", psiphon: "سایفون", opera: "Opera", hola: "Hola", ssh: "SSH" };
 const OPERA_WORD = { EU: "اروپا", AS: "آسیا", AM: "آمریکا" };
 // What the small line under an exit's name says about its kind.
 const kindLine = (x) => KIND_WORD[x.kind] + (x.plus ? "+" : "") +
-  (x.kind === "opera" ? "، " + OPERA_WORD[x.region] : x.kind === "psiphon" ? "، " + (x.region ? country(x.region) : "بهترین کشور") : "");
+  (x.kind === "opera" ? "، " + OPERA_WORD[x.region] : x.kind === "psiphon" ? "، " + (x.region ? country(x.region) : "بهترین کشور") : x.kind === "hola" ? "، " + country(x.region || "US") : "");
 
 const liveExit = (id) => (S.live.exits || []).find((x) => x.id === id) || { results: {}, trace: {} };
 const liveSvc = (id) => (S.live.services || []).find((x) => x.id === id) || {};
@@ -1472,16 +1473,18 @@ function syncKind() {
 function autoName(kind) {
   if (kind === "opera") return "Opera " + OPERA_WORD[xf.opera_region.value];
   if (kind === "psiphon") return xf.psiphon_region.value ? "سایفون " + country(xf.psiphon_region.value) : "سایفون";
+  if (kind === "hola") return "Hola " + country(xf.hola_region.value || "US");
   return { warp: "WARP", socks5: "SOCKS5", http: "HTTP", direct4: "IPv4 سرور", direct6: "IPv6 سرور", ssh: "SSH" }[kind] || "";
 }
 function autoNames() {
   return ["WARP", "SOCKS5", "HTTP", "IPv4 سرور", "IPv6 سرور", "SSH", "سایفون",
-    ...Object.values(OPERA_WORD).map((r) => "Opera " + r), ...(S ? S.choices.psiphon : []).filter(Boolean).map((c) => "سایفون " + country(c))];
+    ...Object.values(OPERA_WORD).map((r) => "Opera " + r), ...(S ? S.choices.psiphon : []).filter(Boolean).map((c) => "سایفون " + country(c)), ...(S ? S.choices.hola || [] : []).map((c) => "Hola " + country(c))];
 }
 function fillCountries() {
   const sel = xf.psiphon_region;
   if (sel.options.length || !S) return;
   for (const cc of S.choices.psiphon) sel.append(h("option", { value: cc }, cc ? country(cc) + "  " + cc : "بهترین کشور (خودش انتخاب می‌کند)"));
+  for (const cc of S.choices.hola || []) xf.hola_region.append(h("option", { value: cc }, country(cc) + "  " + cc));
 }
 function openExit(x) {
   editing = x || null;
@@ -1491,6 +1494,7 @@ function openExit(x) {
   $("#exit-save").textContent = x ? "ذخیره" : "افزودن";
   $("#kind-field").classList.toggle("locked", !!x);
   fillCountries();
+  xf.hola_region.value = "US";
   xf.querySelector(`[name=kind][value="${x ? x.kind : "warp"}"]`).checked = true;
   xf.pass.placeholder = xf.license.placeholder = "";
   xf.key.placeholder = "-----BEGIN OPENSSH PRIVATE KEY-----";
@@ -1500,6 +1504,7 @@ function openExit(x) {
     xf.user.value = x.user || "";
     if (x.kind === "opera") xf.opera_region.value = x.region || "EU";
     if (x.kind === "psiphon") xf.psiphon_region.value = x.region || "";
+    if (x.kind === "hola") xf.hola_region.value = x.region || "US";
     if (x.has_pass) xf.pass.placeholder = "بدون تغییر";
     if (x.license) xf.license.placeholder = "بدون تغییر";
     if (x.has_key) xf.key.placeholder = "کلید فعلی می‌ماند؛ برای عوض کردن، کلید تازه را بچسبانید";
@@ -1507,7 +1512,7 @@ function openExit(x) {
   syncKind();
   dlg.showModal();
 }
-xf.addEventListener("change", (ev) => { if (["kind", "opera_region", "psiphon_region"].includes(ev.target.name)) syncKind(); });
+xf.addEventListener("change", (ev) => { if (["kind", "opera_region", "psiphon_region", "hola_region"].includes(ev.target.name)) syncKind(); });
 xf.addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const kind = xf.querySelector("[name=kind]:checked").value;
@@ -1520,6 +1525,7 @@ xf.addEventListener("submit", async (ev) => {
   if (kind === "ssh" && xf.key.value.trim()) body.key = xf.key.value;
   if (kind === "opera") body.region = xf.opera_region.value;
   if (kind === "psiphon") body.region = xf.psiphon_region.value;
+  if (kind === "hola") body.region = xf.hola_region.value;
   if (kind === "warp" && (xf.license.value || !editing)) body.license = xf.license.value.trim();
   const btn = $("#exit-save");
   btn.disabled = true;

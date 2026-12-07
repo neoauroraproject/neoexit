@@ -55,6 +55,7 @@
       <label><input type="radio" name="kind" value="warp"><span class="k-art" data-art="warp"></span><b>WARP</b><small>حساب رایگان کلادفلر</small></label>
       <label><input type="radio" name="kind" value="psiphon"><span class="k-art" data-art="psiphon"></span><b>سایفون</b><small>رایگان، با انتخاب کشور</small></label>
       <label><input type="radio" name="kind" value="opera"><span class="k-art" data-art="opera"></span><b>Opera</b><small>رایگان؛ اروپا، آسیا، آمریکا</small></label>
+      <label><input type="radio" name="kind" value="hola"><span class="k-art" data-art="hola"></span><b>Hola</b><small>رایگان، ۴۷ کشور</small></label>
       <label><input type="radio" name="kind" value="ssh"><span class="k-art" data-art="ssh"></span><b>SSH</b><small>سرور دیگر خودتان</small></label>
       <label><input type="radio" name="kind" value="socks5"><span class="k-art" data-art="socks5"></span><b>SOCKS5</b><small>هر پروکسی دیگر</small></label>
       <label><input type="radio" name="kind" value="http"><span class="k-art" data-art="http"></span><b>HTTP</b><small>پروکسی با CONNECT</small></label>
@@ -66,6 +67,8 @@
       <select name="opera_region"><option value="EU">اروپا</option><option value="AS">آسیا</option><option value="AM">آمریکا</option></select></label>
     <label class="field" data-for="psiphon"><span>کشور خروجی</span><select name="psiphon_region" id="psiphon-region"></select></label>
     <p class="hint" data-for="psiphon">برنامه‌ی سایفون بار اول (حدود ۱۰ مگابایت) از مخزن خود سایفون دانلود و جدا اجرا می‌شود. وصل شدنش ممکن است یکی دو دقیقه طول بکشد.</p>
+    <label class="field" data-for="hola"><span>کشور خروجی</span><select name="hola_region" id="hola-region"></select></label>
+    <p class="hint" data-for="hola">سرورهای رایگان افزونه‌ی Hola (IP دیتاسنتر، نه خانگی). رسمی نیستند و ممکن است روزی از کار بیفتند؛ آن وقت بقیه‌ی خروجی‌ها کار را ادامه می‌دهند. کشوری که Hola می‌گوید همیشه همان نیست که سایت‌ها می‌بینند؛ جدول تست کشور واقعی را نشان می‌دهد.</p>
     <p class="hint" data-for="opera">پروکسی‌های رایگان مرورگر Opera. رسمی نیستند و ممکن است روزی از کار بیفتند؛ آن وقت بقیه‌ی خروجی‌ها کار را ادامه می‌دهند.</p>
     <div data-for="socks5 http ssh" class="stack">
       <label class="field"><span>آدرس</span><input name="address" dir="ltr" placeholder="1.2.3.4:1080  or  socks5://user:pass@host:port"></label>

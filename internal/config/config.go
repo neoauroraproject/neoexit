@@ -28,12 +28,13 @@ const (
 	SOCKS5  = "socks5"  // any SOCKS5 proxy (Psiphon, a paid proxy, another tool)
 	HTTP    = "http"    // any HTTP CONNECT proxy
 	Opera   = "opera"   // Opera's free browser VPN proxies (EU, AS, AM)
+	Hola    = "hola"    // Hola's free extension proxies, by country
 	Psiphon = "psiphon" // Psiphon's client, run as its own process
 	SSH     = "ssh"     // another server of yours, over SSH
 )
 
 // Kinds lists the kinds a user can add from the panel.
-var Kinds = []string{WARP, Psiphon, Opera, SSH, SOCKS5, HTTP, Direct4, Direct6}
+var Kinds = []string{WARP, Psiphon, Opera, Hola, SSH, SOCKS5, HTTP, Direct4, Direct6}
 
 type Config struct {
 	Panel Panel `json:"panel"`
@@ -42,6 +43,8 @@ type Config struct {
 	Extra    []ExtraProxy `json:"extra_proxies,omitempty"`
 	Exits    []Exit       `json:"exits"`    // in priority order
 	Services []Service    `json:"services"` // the AI services checked and routed
+	// ServicesRev: the built-in domain lists this config has had added.
+	ServicesRev int `json:"services_rev,omitempty"`
 
 	// CheckMinutes is how often every exit is tested against every service.
 	CheckMinutes int `json:"check_minutes"`
@@ -197,6 +200,23 @@ type Service struct {
 	Custom  bool     `json:"custom,omitempty"` // added in the panel; can be deleted
 }
 
+// ServicesRev is the revision of the built-in services' domain lists;
+// fill brings a saved config up to it.
+const ServicesRev = 1
+
+// serviceAdds are domains added to a built-in service in a later
+// revision, by revision.
+//
+// 1: Gemini needs all of Google's web front: gemini.google.com shares its
+// addresses and certificate with www.google.com, accounts.google.com and
+// the rest, so a browser sends Gemini's requests down a connection it
+// already opened to any of them (HTTP/2 and QUIC connection reuse). When
+// that connection left another way, Gemini says "not available in your
+// country" though its own test passes.
+var serviceAdds = map[int]map[string][]string{
+	1: {"gemini": {"gemini.google", "google.com", "googleapis.com", "gstatic.com", "googleusercontent.com"}},
+}
+
 // DefaultServices is the list a new install starts with.
 func DefaultServices() []Service {
 	return []Service{
@@ -209,6 +229,7 @@ func DefaultServices() []Service {
 		{ID: "gemini", Name: "Gemini", Enabled: true, Domains: []string{
 			"gemini.google.com", "aistudio.google.com", "generativelanguage.googleapis.com", "ai.google.dev", "makersuite.google.com",
 			"alkalimakersuite-pa.clients6.google.com", "alkalicore-pa.clients6.google.com", "notebooklm.google.com", "notebooklm.google", "labs.google", "deepmind.google", "geminiapi.google.com", "proactivebackend-pa.googleapis.com", "robinfrontend-pa.googleapis.com",
+			"gemini.google", "google.com", "googleapis.com", "gstatic.com", "googleusercontent.com",
 		}},
 		{ID: "copilot", Name: "Copilot", Enabled: false, Domains: []string{
 			"copilot.microsoft.com", "sydney.bing.com", "edgeservices.bing.com", "githubcopilot.com",
@@ -266,6 +287,7 @@ func Create(path string) (*Store, string, error) {
 			{ID: "ipv6", Kind: Direct6, Name: "IPv6 سرور", Enabled: true},
 		},
 		Services:     DefaultServices(),
+		ServicesRev:  ServicesRev,
 		CheckMinutes: 10,
 		SameCountry:  true,
 		AutoRotate:   true,
@@ -296,6 +318,23 @@ func (c *Config) fill() {
 			s.Enabled = false
 			c.Services = append(c.Services, s)
 		}
+	}
+	// Domains later added to the built-in services, once each.
+	for rev := c.ServicesRev + 1; rev <= ServicesRev; rev++ {
+		for id, add := range serviceAdds[rev] {
+			for i := range c.Services {
+				if s := &c.Services[i]; s.ID == id && !s.Custom {
+					for _, d := range add {
+						if !slices.Contains(s.Domains, d) {
+							s.Domains = append(s.Domains, d)
+						}
+					}
+				}
+			}
+		}
+	}
+	if c.ServicesRev < ServicesRev {
+		c.ServicesRev = ServicesRev
 	}
 }
 

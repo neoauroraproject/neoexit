@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 )
@@ -37,6 +38,11 @@ type Probe struct {
 	// Geo / Challenge: the answer means that state if any rule matches.
 	Geo       []Rule `json:"geo"`
 	Challenge []Rule `json:"challenge"`
+	// Expect: the real page shows one of these (the app itself, not only
+	// a page from the same server). An answer without any is read as
+	// geo: the service sent something else in place of its app, as Google
+	// does where Gemini isn't offered, sometimes with a 200.
+	Expect []Rule `json:"expect,omitempty"`
 }
 
 // Rule matches when all its non-empty fields match.
@@ -50,6 +56,16 @@ type Rule struct {
 // cfChallenge: a hard Cloudflare block on this IP. Cloudflare's "Just a
 // moment" page is not one: a real browser passes it on its own.
 var cfChallenge = []Rule{{Body: "you have been blocked"}, {Body: "error code: 1020"}, {Body: "access denied | "}}
+
+// googleGeo: how Google says a product isn't offered from here. Its
+// pages write "isn't" with a straight or a curly apostrophe.
+var googleGeo = []Rule{
+	{Location: "available-regions"},
+	{Body: "not supported in your country"}, {Body: "isn't supported in your country"}, {Body: "isn’t supported in your country"},
+	{Body: "isn't currently supported in your country"}, {Body: "isn’t currently supported in your country"},
+	{Body: "not available in your country"}, {Body: "is not available in your country"},
+	{Body: "user location is not supported"},
+}
 
 // Builtin probes per service ID.
 var Builtin = map[string][]Probe{
@@ -69,16 +85,21 @@ var Builtin = map[string][]Probe{
 		URL: "https://api.anthropic.com/v1/models",
 		Geo: []Rule{{Status: 403, Body: "request not allowed"}, {Status: 403, Body: "unsupported_country"}},
 	}},
+	// Both pages are loaded and must hold the app itself: the Gemini web
+	// app (BardChatUi, served by boq_gemini-web-uiserver) and AI Studio's
+	// (boq_alkali-makersuite).
 	"gemini": {{
-		URL:       "https://aistudio.google.com/",
-		Follow:    true,
-		Geo:       []Rule{{Location: "available-regions"}, {Body: "is not available in your country"}, {Body: "not supported in your country"}},
-		Challenge: []Rule{{Location: "google.com/sorry"}, {Status: 429}},
-	}, {
 		URL:       "https://gemini.google.com/app",
 		Follow:    true,
-		Geo:       []Rule{{Body: "not supported in your country"}, {Body: "isn't supported in your country"}, {Location: "available-regions"}},
+		Geo:       googleGeo,
 		Challenge: []Rule{{Location: "google.com/sorry"}, {Status: 429}},
+		Expect:    []Rule{{Status: 200, Body: "BardChatUi"}, {Status: 200, Body: "boq_gemini"}},
+	}, {
+		URL:       "https://aistudio.google.com/",
+		Follow:    true,
+		Geo:       googleGeo,
+		Challenge: []Rule{{Location: "google.com/sorry"}, {Status: 429}},
+		Expect:    []Rule{{Status: 200, Body: "boq_alkali-makersuite"}, {Status: 200, Body: "Google AI Studio"}},
 	}},
 	"copilot": {{
 		URL:       "https://copilot.microsoft.com/",
@@ -282,6 +303,9 @@ func run(ctx context.Context, dial Dial, p Probe) (string, string) {
 	}
 	if resp.StatusCode >= 500 {
 		return Error, describe(p.URL, resp)
+	}
+	if len(p.Expect) > 0 && !slices.ContainsFunc(p.Expect, func(r Rule) bool { return r.match(resp, low, loc) }) {
+		return Geo, describe(p.URL, resp) + ", the app didn't load (another page came back)"
 	}
 	return OK, ""
 }

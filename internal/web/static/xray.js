@@ -123,6 +123,12 @@ const XRAY = (() => {
     place("block");
     const aiDomains = [...list(opts.rule && opts.rule.domain), ...(opts.smart ? AI_SMART : [])];
     if (aiDomains.length) add("ai", "neoexit", { domain: aiDomains });
+    // QUIC whose name Xray didn't read (no "quic" in the inbound's
+    // sniffing) is routed by address only and would leave this server
+    // directly: Gemini then says "not available in your country". To
+    // NeoExit, which turns it back to TCP, where the name is read.
+    if (opts.smart && aiDomains.some((d) => /(^|[:.])google\.com$/.test(d)))
+      add("ai-quic", "neoexit", { network: "udp", port: "443", ip: [ip("google")] });
     for (const c of CATS) if (c.id !== "block") place(c.id);
 
     cfg.routing = cfg.routing && typeof cfg.routing === "object" ? cfg.routing : {};
