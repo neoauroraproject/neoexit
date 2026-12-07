@@ -51,9 +51,20 @@ func fetch(ctx context.Context, dial Dial, p Probe) (*Page, error) {
 	} else {
 		pg.Text = body
 	}
-	pg.low, pg.lowTxt = strings.ToLower(body), strings.ToLower(pg.Text)
+	pg.Text = quotes.Replace(pg.Text)
+	pg.low, pg.lowTxt = fold(body), strings.ToLower(pg.Text)
 	return pg, nil
 }
+
+// quotes: the ways a page writes an apostrophe ("isn’t", "isn&#39;t",
+// "isn’t" in a script) all become "'", so one rule finds them all.
+var quotes = strings.NewReplacer(
+	"’", "'", "‘", "'", "&#8217;", "'", "&#x2019;", "'", "&rsquo;", "'", "&#39;", "'", "&#x27;", "'", "&apos;", "'",
+	`’`, "'", `'`, "'", `'`, "'", `'`, "'",
+)
+
+// fold is s as rules compare it: lowercase, apostrophes alike.
+func fold(s string) string { return quotes.Replace(strings.ToLower(s)) }
 
 // visible is a page's title and the text it shows.
 func visible(src string) (title, text string) {
@@ -186,12 +197,12 @@ func judge(p Probe, pg *Page) (state, detail string) {
 // snippet is what of the page a rule matched, to show.
 func (pg *Page) snippet(r Rule) string {
 	if r.Text != "" {
-		if i := strings.Index(pg.lowTxt, strings.ToLower(r.Text)); i >= 0 {
+		if i := strings.Index(pg.lowTxt, fold(r.Text)); i >= 0 {
 			return around(pg.Text, []int{i, i + len(r.Text)})
 		}
 	}
 	if r.Body != "" {
-		if i := strings.Index(pg.lowTxt, strings.ToLower(r.Body)); i >= 0 {
+		if i := strings.Index(pg.lowTxt, fold(r.Body)); i >= 0 {
 			return around(pg.Text, []int{i, i + len(r.Body)})
 		}
 		return r.Body

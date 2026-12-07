@@ -57,14 +57,16 @@ type Rule struct {
 // moment" page is not one: a real browser passes it on its own.
 var cfChallenge = []Rule{{Body: "you have been blocked"}, {Body: "error code: 1020"}, {Body: "access denied | "}}
 
-// googleGeo: how Google says a product isn't offered from here. Its
-// pages write "isn't" with a straight or a curly apostrophe.
+// googleGeo: how Google says a product isn't offered from here, as on
+// Gemini's page: "Gemini isn’t currently supported in your country. Stay
+// tuned!" Matched anywhere in the source (the text may sit in a script),
+// any apostrophe: a working Gemini or AI Studio page has none of these.
 var googleGeo = []Rule{
 	{Location: "available-regions"},
-	{Body: "not supported in your country"}, {Body: "isn't supported in your country"}, {Body: "isn’t supported in your country"},
-	{Body: "isn't currently supported in your country"}, {Body: "isn’t currently supported in your country"},
-	{Body: "not available in your country"}, {Body: "is not available in your country"},
+	{Body: "supported in your country"}, {Body: "available in your country"},
+	{Body: "supported in your region"}, {Body: "available in your region"},
 	{Body: "user location is not supported"},
+	{Body: "stay tuned!"},
 }
 
 // Builtin probes per service ID.
@@ -302,10 +304,10 @@ func (r Rule) match(pg *Page) bool {
 	if r.Status != 0 && pg.Status != r.Status {
 		return false
 	}
-	if r.Body != "" && !strings.Contains(pg.low, strings.ToLower(r.Body)) {
+	if r.Body != "" && !strings.Contains(pg.low, fold(r.Body)) {
 		return false
 	}
-	if r.Text != "" && !strings.Contains(pg.lowTxt, strings.ToLower(r.Text)) {
+	if r.Text != "" && !strings.Contains(pg.lowTxt, fold(r.Text)) {
 		return false
 	}
 	if r.Location != "" && !strings.Contains(pg.loc, r.Location) {

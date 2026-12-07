@@ -179,3 +179,36 @@ func TestBrowserCheck(t *testing.T) {
 		t.Errorf("with an open probe: %+v", r)
 	}
 }
+
+// Gemini's own block page (as people see it where Gemini isn't offered):
+// caught as visible text, and as text a script draws, in any apostrophe,
+// even when the page is served by the Gemini app itself.
+func TestGeminiBlockedPage(t *testing.T) {
+	app := `<script>window.WIZ_global_data={"qwAQke":"BardChatUi","cfb2h":"boq_gemini-web-uiserver"}</script>`
+	pages := map[string]string{
+		"/visible": `<html><title>Gemini</title>` + app + `<h1>Gemini</h1><p>Supercharge your creativity and productivity</p><p>Chat to start writing, planning, learning and more with Google AI</p><p><b>Gemini isn’t currently supported in your country. Stay tuned!</b></p>`,
+		"/entity":  `<html>` + app + `<p>Gemini isn&#8217;t currently supported in your country. Stay tuned!</p>`,
+		"/script":  `<html>` + app + `<script>AF_initDataCallback({data:["Gemini isn\u2019t currently supported in your country. Stay tuned!"]})</script><div id="app"></div>`,
+		"/escaped": `<html>` + app + `<script>var m = "Gemini isn\u2019t currently supported in your country. Stay tuned!";</script>`,
+	}
+	h := map[string]func(http.ResponseWriter){}
+	for p, b := range pages {
+		h[p] = htmlPage(200, b)
+	}
+	dial, done := serve(t, h)
+	defer done()
+	for path := range pages {
+		for i, g := range Builtin["gemini"] {
+			g.URL = "http://gemini.test" + path
+			if got, detail := state(t, dial, g); got != Geo {
+				t.Errorf("%s probe %d: %s (%s), want geo", path, i, got, detail)
+			}
+		}
+	}
+	// a custom service showing the same words is caught by the page text
+	p := Generic([]string{"gemini.test"})[0]
+	p.URL = "http://gemini.test/visible"
+	if got, detail := state(t, dial, p); got != Geo || !strings.Contains(detail, "supported in your country") {
+		t.Errorf("generic: %s (%s)", got, detail)
+	}
+}
