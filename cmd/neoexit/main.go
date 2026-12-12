@@ -30,7 +30,7 @@ import (
 	"neoexit/internal/web"
 )
 
-var version = "1.6.1"
+var version = "1.7.0"
 
 func defaultDir() string {
 	if runtime.GOOS == "linux" {

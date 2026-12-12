@@ -87,3 +87,18 @@ func TestRoutingValidate(t *testing.T) {
 		t.Error("UsesExit")
 	}
 }
+
+// Every kind the panel offers must pass Validate (Hola once failed with
+// "unknown exit kind").
+func TestEveryKindValidates(t *testing.T) {
+	for _, k := range Kinds {
+		e := Exit{ID: "x", Kind: k, Name: k, Region: "US", Address: "1.2.3.4:1080", User: "u", Pass: "p"}
+		if k == Opera {
+			e.Region = "EU"
+		}
+		cfg := Config{Panel: Panel{Port: 1000}, Proxy: Proxy{Listen: "127.0.0.1", Port: 1001}, Exits: []Exit{e}}
+		if err := cfg.Validate(); err != nil {
+			t.Errorf("%s: %v", k, err)
+		}
+	}
+}

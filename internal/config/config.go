@@ -401,6 +401,10 @@ func (c *Config) Validate() error {
 		ids[e.ID] = true
 		switch e.Kind {
 		case Direct4, Direct6, WARP, Psiphon:
+		case Hola:
+			if len(e.Region) != 2 {
+				return fmt.Errorf("%s: Hola needs a two-letter country", e.Name)
+			}
 		case Opera:
 			if e.Region != "EU" && e.Region != "AS" && e.Region != "AM" {
 				return fmt.Errorf("%s: Opera's region is EU, AS or AM", e.Name)

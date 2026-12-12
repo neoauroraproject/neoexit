@@ -290,11 +290,15 @@ function render(force) {
   const fn = { dashboard: viewDashboard, tests: viewTests, connect: viewConnect, routing: viewRouting, history: viewHistory, settings: viewSettings }[view];
   v.replaceChildren(...[updateBanner(), fn()].filter(Boolean));
   if (view === "routing") drawSaveBar();
+  const fv = $("#foot-ver");
+  if (fv && S.version) fv.textContent = S.version;
   $("#check-now").disabled = S.live.running;
   if (view === "dashboard") placePop();
+  updateModal();
 }
 function updateLive() {
   $("#check-now").disabled = S.live.running;
+  updateModal();
   // Form pages aren't redrawn on polls; their live cards are.
   const uc = $("#update-card");
   if (uc && !uc.contains(document.activeElement)) fill(uc, updateCardBody());
@@ -999,11 +1003,42 @@ function rtDraft() {
 function rtChanged() { rtDraft().dirty = true; render(true); }
 
 const PROTO = { http: "HTTP", tls: "TLS", quic: "QUIC", bittorrent: "BitTorrent" };
-function chips(list, max = 3) {
-  if (!list || !list.length) return h("span", { class: "muted" }, "—");
+
+// A list entry the way a person reads it: "ext:hmray.dat:telegram" is
+// "فهرست telegram", "domain:x" is just x.
+function prettyCond(x) {
+  let m;
+  if (x === "geoip:private") return "آدرس‌های داخلی";
+  if ((m = x.match(/^ext:[^:]+:(.+)$/)) || (m = x.match(/^geo(?:site|ip):(.+)$/))) return "فهرست " + m[1];
+  if ((m = x.match(/^domain:(.+)$/))) return m[1];
+  if ((m = x.match(/^full:(.+)$/))) return m[1] + " (فقط خودش)";
+  if ((m = x.match(/^keyword:(.+)$/))) return "شامل «" + m[1] + "»";
+  if ((m = x.match(/^regexp:(.+)$/))) return "الگو " + m[1];
+  return x;
+}
+function chips(list, max = 4) {
+  if (!list || !list.length) return null;
   return h("span", { class: "chips" },
-    list.slice(0, max).map((x) => h("span", { class: "chip ltr", dir: "ltr", title: x }, x)),
+    list.slice(0, max).map((x) => { const t = prettyCond(x); return h("span", { class: "chip", dir: t === x ? "ltr" : "auto", title: x }, t); }),
     list.length > max ? h("span", { class: "chip more", title: list.slice(max).join("\n") }, "+" + fa(list.length - max)) : null);
+}
+// A rule's title: its name, else what it matches.
+function ruleTitle(r, i) {
+  if (r.name) return r.name;
+  const all = [...(r.domains || []), ...(r.ips || [])].map(prettyCond);
+  if (all.length) return all[0] + (all.length > 1 ? " و " + fa(all.length - 1) + " مورد دیگر" : "");
+  if ((r.protocols || []).length) return r.protocols.map((p) => PROTO[p] || p).join("، ");
+  if (r.ports) return "پورت " + r.ports;
+  return "قانون " + fa(i + 1);
+}
+// The extra conditions of a rule, in words.
+function ruleExtras(r) {
+  const out = [];
+  if (r.ports) out.push("پورت " + r.ports);
+  if (r.network) out.push("فقط " + r.network.toUpperCase());
+  if ((r.protocols || []).length) out.push("پروتکل " + r.protocols.map((p) => PROTO[p] || p).join("/"));
+  if ((r.inbounds || []).length) out.push("فقط برای " + r.inbounds.map(proxyName).join("، "));
+  return out;
 }
 function targetLabel(t) {
   if (t === "direct") return h("span", { class: "tgt direct" }, "مستقیم");
@@ -1012,83 +1047,177 @@ function targetLabel(t) {
   return h("span", { class: "tgt exit" }, e ? e.name : "؟");
 }
 // A select of where traffic can go: direct, block or an exit.
-function targetSelect(name, value, none) {
+function targetSelect(name, value, none, attrs) {
   const opt = (v, label) => h("option", { value: v, selected: value === v }, label);
-  return h("select", name ? { name } : {},
+  return h("select", { ...(name ? { name } : {}), ...(attrs || {}) },
     none ? opt("", none) : null,
-    opt("direct", "مستقیم (direct)"),
-    opt("block", "مسدود (block)"),
-    S.exits.map((e) => opt(e.id, e.name + (e.enabled ? "" : " (خاموش)"))));
+    h("optgroup", { label: "خروجی‌ها" }, S.exits.map((e) => opt(e.id, e.name + (e.enabled ? "" : " (خاموش)")))),
+    h("optgroup", { label: "بدون خروجی" }, opt("direct", "مستقیم از سرور"), opt("block", "مسدود")));
 }
 
 function viewRouting() {
   const d = rtDraft();
-  const move = (i, dir) => { [d.rules[i], d.rules[i + dir]] = [d.rules[i + dir], d.rules[i]]; rtChanged(); };
-  const rows = d.rules.map((r, i) => h("tr", { class: r.disabled ? "off" : "" },
-    h("td", { "data-l": "#" }, fa(i + 1)),
-    h("td", { "data-l": "فعال" }, h("label", { class: "switch small" },
-      h("input", { type: "checkbox", checked: !r.disabled, "aria-label": "قانون " + (i + 1) + " فعال باشد", onchange: (ev) => { r.disabled = !ev.target.checked; rtChanged(); } }), h("i"))),
-    h("td", { "data-l": "دامنه" }, r.name ? h("b", { class: "rule-name" }, r.name) : null, chips(r.domains)),
-    h("td", { "data-l": "IP" }, chips(r.ips, 2)),
-    h("td", { "data-l": "پورت" }, r.ports ? ltr(r.ports) : h("span", { class: "muted" }, "—")),
-    h("td", { "data-l": "شبکه" }, r.network ? r.network.toUpperCase() : h("span", { class: "muted" }, "—")),
-    h("td", { "data-l": "پروتکل" }, (r.protocols || []).length ? r.protocols.map((p) => PROTO[p] || p).join("، ") : h("span", { class: "muted" }, "—")),
-    h("td", { "data-l": "ورودی" }, (r.inbounds || []).length ? r.inbounds.map(proxyName).join("، ") : h("span", { class: "muted" }, "همه")),
-    h("td", { "data-l": "خروجی" }, targetLabel(r.target)),
-    h("td", { "data-l": "ترافیک", class: "stat" }, statOf("rule:" + r.id)),
-    h("td", { class: "ops" },
-      h("button", { class: "round small", type: "button", "aria-label": "ویرایش قانون " + (i + 1), title: "ویرایش", onclick: () => openRule(i) }, icon("edit")),
-      h("button", { class: "round small", type: "button", "aria-label": "بالاتر", disabled: i === 0, onclick: () => move(i, -1) }, "↑"),
-      h("button", { class: "round small", type: "button", "aria-label": "پایین‌تر", disabled: i === d.rules.length - 1, onclick: () => move(i, 1) }, "↓"),
-      h("button", { class: "round small", type: "button", "aria-label": "حذف قانون " + (i + 1), title: "حذف", onclick: () => { d.rules.splice(i, 1); rtChanged(); } }, icon("close")))));
-
-  const aiNames = S.services.filter((s) => s.enabled).map((s) => s.name + " ← " + ((exitOf(liveSvc(s.id).exit) || {}).name || "…"));
-  const pinned = (n, title, body, target, stat) => h("tr", { class: "pinned" },
-    h("td", { "data-l": "#" }, n), h("td", {}, icon("pin")),
-    h("td", { colspan: 6, class: "wide" }, h("b", {}, title), h("small", { class: "muted" }, body)),
-    h("td", { "data-l": "خروجی" }, target), h("td", { "data-l": "ترافیک", class: "stat" }, stat), h("td", {}));
-
-  const table = h("table", { class: "rt" },
-    h("thead", {}, h("tr", {}, ["#", "", "دامنه", "IP", "پورت", "شبکه", "پروتکل", "ورودی", "خروجی", "ترافیک", ""].map((t) => h("th", { scope: "col" }, t)))),
-    h("tbody", {},
-      pinned("۰", "آدرس‌های داخلی سرور", " · geoip:private؛ 127.0.0.1، 10.x، 192.168.x…", targetLabel(d.private_direct ? "direct" : "block"), statOf("private")),
-      pinned("۰", "هوش مصنوعی", " · همیشه از خروجی هوشمند هر سرویس: " + aiNames.join("، "), h("span", { class: "tgt smart" }, "هوشمند"), aiStat()),
-      rows,
-      h("tr", { class: "pinned" }, h("td", { "data-l": "#" }, "∞"), h("td", {}, icon("pin")),
-        h("td", { colspan: 6, class: "wide" }, h("b", {}, "بقیه‌ی ترافیک"), h("small", { class: "muted" }, " · هر چه به هیچ قانونی نخورد")),
-        h("td", { "data-l": "خروجی" }, targetSelect("", d.other, "مسیر عادی سرور (direct)")),
-        h("td", { "data-l": "ترافیک", class: "stat" }, statOf("default")), h("td", {}))));
-  $("select", table.tBodies[0].lastElementChild).addEventListener("change", (ev) => { d.other = ev.target.value; d.dirty = true; drawSaveBar(); });
-  if (!d.rules.length) table.tBodies[0].insertBefore(h("tr", {}, h("td", { colspan: 11, class: "empty" }, "قانونی نیست. «قانون تازه» یا «دسته‌های آماده» را بزنید.")), table.tBodies[0].lastElementChild);
-
-  const priv = h("div", { class: "stack" },
-    h("fieldset", { class: "seg" }, h("legend", { class: "sr" }, "آدرس‌های داخلی سرور"),
-      h("label", {}, h("input", { type: "radio", name: "priv", checked: !d.private_direct, onchange: () => { d.private_direct = false; rtChanged(); } }), h("span", {}, "مسدود (پیشنهادی)")),
-      h("label", {}, h("input", { type: "radio", name: "priv", checked: d.private_direct, onchange: () => { d.private_direct = true; rtChanged(); } }), h("span", {}, "مستقیم، مثل 3x-ui"))),
-    h("p", { class: "hint", style: "margin:0" }, d.private_direct
-      ? "کاربرها می‌توانند به سرویس‌های روی خود سرور (مثلاً پنل‌ها روی 127.0.0.1) و شبکه‌ی داخلی برسند."
-      : "کاربرها به 127.0.0.1، شبکه‌ی داخلی و پنل‌های روی سرور نمی‌رسند، حتی با دامنه‌ای که به آن‌ها اشاره کند."),
-    d.private_direct ? null : h("label", { class: "field" }, h("span", {}, "استثنا (هر خط یکی)"),
-      h("textarea", { rows: 2, dir: "ltr", spellcheck: "false", placeholder: "10.0.0.5\n192.168.1.0/24",
-        oninput: (ev) => { d.allow_private = ev.target.value.split("\n").map((s) => s.trim()).filter(Boolean); d.dirty = true; drawSaveBar(); } })));
-  const ta = $("textarea", priv);
-  if (ta) ta.value = d.allow_private.join("\n");
-
-  return h("div", {},
-    head("روتینگ", "مثل بخش Routing Rules در 3x-ui، ولی داخل NeoExit: قانون‌ها از بالا به پایین؛ اولی که بخورد تصمیم می‌گیرد."),
-    h("p", { class: "note warn" }, icon("spark"), h("span", {}, "در 3x-ui برای همه‌ی اینباندها ", h("b", {}, "Sniffing را روشن"), " کنید (HTTP، TLS، QUIC) و ", ltr("routeOnly"), " را خاموش بگذارید تا دامنه‌ها به NeoExit برسند. اگر برنامه‌ای فقط IP بفرستد، NeoExit خودش اسم سایت را از اول اتصال پیدا می‌کند، ولی Sniffing دقیق‌تر است.")),
+  return h("div", { class: "rtv" },
+    head("روتینگ", "تعیین کنید هر سایت یا IP از کدام خروجی برود. هر اتصال مسیر پایین را از بالا طی می‌کند و اولین مرحله‌ای که با آن جور باشد، خروجی‌اش را تعیین می‌کند."),
     h("div", { id: "rt-save" }),
-    h("section", { class: "card" },
-      h("div", { class: "card-head" }, h("h2", { class: "card-title" }, "قانون‌ها"),
-        h("div", { class: "actions-inline" },
-          h("button", { class: "pill", type: "button", onclick: openPresets }, icon("plus"), "دسته‌های آماده"),
-          h("button", { class: "pill dark", type: "button", onclick: () => openRule(-1) }, icon("plus"), "قانون تازه"))),
-      h("div", { class: "rt-wrap" }, table)),
-    h("div", { class: "grid2", style: "margin-top:14px" },
+    h("section", { class: "card rt-ask" },
+      h("h2", { class: "card-title" }, "این آدرس از کجا می‌رود؟"),
+      testerCard()),
+    h("div", { class: "rt-grid" },
+      h("section", { class: "card" },
+        h("div", { class: "card-head" }, h("h2", { class: "card-title" }, "مسیر ترافیک"),
+          h("button", { class: "pill dark", type: "button", onclick: () => openRule(-1) }, icon("plus"), "قانون تازه")),
+        flowList(d)),
       h("div", { class: "stack" },
-        h("section", { class: "card" }, h("h2", { class: "card-title" }, "امتحان کن"), testerCard()),
-        h("section", { class: "card" }, h("h2", { class: "card-title" }, "آدرس‌های داخلی سرور"), priv)),
-      h("section", { class: "card" }, h("h2", { class: "card-title" }, "DNS"), dnsCard())));
+        h("section", { class: "card" }, h("h2", { class: "card-title" }, "افزودن سریع"), quickAdd(d)),
+        h("section", { class: "card" }, h("h2", { class: "card-title" }, "دسته‌های آماده"), presetList(d)))),
+    h("details", { class: "card rt-more" },
+      h("summary", {}, h("b", {}, "DNS"), h("small", { class: "muted" }, "دامنه‌های ایرانی با DNS ایران")),
+      dnsCard()),
+    h("details", { class: "card rt-more" },
+      h("summary", {}, h("b", {}, "اگر با 3x-ui وصل کرده‌اید"), h("small", { class: "muted" }, "Sniffing را روشن کنید")),
+      h("p", { class: "rt-tip" }, "در 3x-ui برای همه‌ی اینباندها ", h("b", {}, "Sniffing را روشن"), " کنید (HTTP، TLS، QUIC) و ", ltr("routeOnly"),
+        " را خاموش بگذارید تا اسم سایت‌ها به NeoExit برسد. اگر برنامه‌ای فقط IP بفرستد، NeoExit خودش اسم سایت را از اول اتصال پیدا می‌کند، ولی Sniffing دقیق‌تر است.")));
+}
+
+// The path a connection takes, top to bottom; the user's rules sit in it.
+function flowList(d) {
+  const fixed = (key, n, title, desc, side, stat, extra) => h("li", { class: "flow-step fixed", "data-step": key },
+    h("span", { class: "flow-n" }, n),
+    h("div", { class: "flow-main" }, h("b", {}, title), desc ? h("small", {}, desc) : null, extra),
+    h("div", { class: "flow-side" }, side, stat && stat !== "—" ? h("small", { class: "stat" }, stat) : null));
+
+  // 1. the server's own networks
+  const seg = h("fieldset", { class: "seg mini" }, h("legend", { class: "sr" }, "آدرس‌های داخلی سرور"),
+    h("label", {}, h("input", { type: "radio", name: "priv", checked: !d.private_direct, onchange: () => { d.private_direct = false; rtChanged(); } }), h("span", {}, "مسدود")),
+    h("label", {}, h("input", { type: "radio", name: "priv", checked: d.private_direct, onchange: () => { d.private_direct = true; rtChanged(); } }), h("span", {}, "مستقیم")));
+  let allow = null;
+  if (!d.private_direct) {
+    const ta = h("textarea", { rows: 2, dir: "ltr", spellcheck: "false", placeholder: "10.0.0.5\n192.168.1.0/24",
+      oninput: (ev) => { d.allow_private = ev.target.value.split(/[\n,]/).map((x) => x.trim()).filter(Boolean); d.dirty = true; drawSaveBar(); } });
+    ta.value = d.allow_private.join("\n");
+    allow = h("details", { class: "flow-more", open: d.allow_private.length > 0 },
+      h("summary", {}, "استثنا" + (d.allow_private.length ? " (" + fa(d.allow_private.length) + ")" : "")), ta);
+  }
+  const steps = [fixed("private", "۱", "آدرس‌های داخلی سرور",
+    d.private_direct ? "کاربرها به 127.0.0.1، شبکه‌ی داخلی و پنل‌های روی سرور می‌رسند." : "127.0.0.1، 10.x، 192.168.x و پنل‌های روی سرور از دسترس کاربرها بیرون‌اند (پیشنهادی).",
+    seg, statOf("private"), allow)];
+
+  // 2. proxies set to one exit
+  const pinnedProxies = [S.proxy && S.proxy.exit ? { id: "main", name: "پروکسی اصلی", exit: S.proxy.exit } : null, ...(S.extra_proxies || []).filter((p) => p.exit)].filter(Boolean);
+  if (pinnedProxies.length) steps.push(fixed("exit", "۲", "پروکسی‌های با خروجی ثابت", "هر چه از این پروکسی‌ها بیاید، بی‌توجه به قانون‌ها:",
+    null, null, h("span", { class: "chips" }, pinnedProxies.map((p) => h("span", { class: "chip" }, p.name + " ← " + ((exitOf(p.exit) || {}).name || "؟"))))));
+
+  // 3. AI, on its own
+  const ai = S.services.filter((s) => s.enabled);
+  steps.push(fixed("service", fa(steps.length + 1), "سرویس‌های هوش مصنوعی",
+    "خودکار از بهترین خروجی هر سرویس (در داشبورد عوض می‌شود).",
+    h("span", { class: "tgt smart" }, "هوشمند"), aiStat(),
+    ai.length ? h("span", { class: "chips" }, ai.map((s) => h("span", { class: "chip" }, s.name + " ← " + ((exitOf(liveSvc(s.id).exit) || {}).name || "…")))) : null));
+
+  // 4. the user's rules
+  const n = steps.length + 1;
+  const move = (i, dir) => { [d.rules[i], d.rules[i + dir]] = [d.rules[i + dir], d.rules[i]]; rtChanged(); };
+  const rules = d.rules.map((r, i) => h("li", { class: "rule-row" + (r.disabled ? " off" : ""), "data-rule": r.id },
+    h("label", { class: "switch small", title: r.disabled ? "خاموش" : "روشن" },
+      h("input", { type: "checkbox", checked: !r.disabled, "aria-label": "قانون «" + ruleTitle(r, i) + "» روشن باشد", onchange: (ev) => { r.disabled = !ev.target.checked; rtChanged(); } }), h("i")),
+    h("button", { class: "rule-main", type: "button", title: "ویرایش", onclick: () => openRule(i) },
+      h("b", {}, ruleTitle(r, i)),
+      h("span", { class: "rule-cond" }, chips(r.domains), (r.domains || []).length > 0 && (r.ips || []).length > 0 ? h("small", { class: "muted" }, "و") : null, chips(r.ips),
+        ruleExtras(r).map((x) => h("span", { class: "chip soft" }, x)))),
+    h("div", { class: "flow-side" },
+      targetSelect("", r.target, null, { class: "tgt-select " + (r.target === "block" ? "block" : r.target === "direct" ? "direct" : "exit"), "aria-label": "خروجی قانون «" + ruleTitle(r, i) + "»",
+        onchange: (ev) => { r.target = ev.target.value; rtChanged(); } }),
+      statOf("rule:" + r.id) !== "—" ? h("small", { class: "stat" }, statOf("rule:" + r.id)) : null),
+    h("div", { class: "rule-ops" },
+      h("button", { class: "round small", type: "button", "aria-label": "بالاتر", title: "بالاتر", disabled: i === 0, onclick: () => move(i, -1) }, "↑"),
+      h("button", { class: "round small", type: "button", "aria-label": "پایین‌تر", title: "پایین‌تر", disabled: i === d.rules.length - 1, onclick: () => move(i, 1) }, "↓"),
+      h("button", { class: "round small", type: "button", "aria-label": "حذف قانون «" + ruleTitle(r, i) + "»", title: "حذف", onclick: () => { d.rules.splice(i, 1); rtChanged(); } }, icon("close")))));
+  steps.push(h("li", { class: "flow-step rules", "data-step": "rule" },
+    h("span", { class: "flow-n" }, fa(n)),
+    h("div", { class: "flow-main" },
+      h("b", {}, "قانون‌های شما", d.rules.length ? h("small", { class: "muted" }, " (" + fa(d.rules.length) + " قانون، از بالا به پایین)") : null),
+      d.rules.length ? h("ol", { class: "rule-list" }, rules)
+        : h("p", { class: "rule-empty" }, "هنوز قانونی ندارید. از «افزودن سریع» یا «دسته‌های آماده» شروع کنید؛ مثلاً سایت‌های ایرانی ← مستقیم."))));
+
+  // 5. the rest
+  const other = targetSelect("", d.other, "مستقیم از سرور (پیش‌فرض)", { "aria-label": "خروجی بقیه‌ی ترافیک", onchange: (ev) => { d.other = ev.target.value; d.dirty = true; drawSaveBar(); } });
+  other.querySelector("optgroup:last-child option[value=direct]").remove();
+  steps.push(fixed("default", fa(n + 1), "بقیه‌ی ترافیک", "هر چه به هیچ مرحله‌ی بالا نخورد.", other, statOf("default")));
+  return h("ol", { class: "flow" }, steps);
+}
+
+// Domains and IPs typed in any form, turned into rules.
+function parseQuick(text) {
+  const out = { domains: [], ips: [], bad: [] };
+  for (let x of text.split(/[\s,،]+/)) {
+    x = x.trim();
+    if (!x) continue;
+    if (/^(domain|full|keyword|regexp|geosite):/.test(x) || /^ext:[^:]+\.dat:/.test(x) && !/geoip/.test(x)) { out.domains.push(x); continue; }
+    if (/^geoip:/.test(x) || /^ext:[^:]*geoip[^:]*\.dat:/.test(x)) { out.ips.push(x); continue; }
+    const isIP = (v) => /^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/.test(v) || /^[0-9a-f]*:[0-9a-f:]+(\/\d{1,3})?$/i.test(v);
+    if (isIP(x)) { out.ips.push(x); continue; }
+    x = x.replace(/^[a-z]+:\/\//i, "").split(/[/?#]/)[0].replace(/:\d+$/, "");
+    if (isIP(x)) { out.ips.push(x); continue; }
+    x = x.replace(/^\*?\./, "").replace(/^www\./i, "").toLowerCase();
+    if (/^[a-z0-9-]+(\.[a-z0-9-]+)*$/.test(x) && /[a-z]/.test(x)) out.domains.push("domain:" + x);
+    else out.bad.push(x);
+  }
+  return out;
+}
+// Block rules go first so nothing below lets them through.
+function addRules(d, list, target) {
+  if (target === "block") d.rules.unshift(...list); else d.rules.push(...list);
+}
+
+const rtQ = { text: "", target: "" };
+function quickAdd(d) {
+  const ta = h("textarea", { rows: 3, dir: "ltr", spellcheck: "false", placeholder: "youtube.com\ninstagram.com\n91.108.4.0/22", "aria-label": "دامنه‌ها یا IPها",
+    oninput: (ev) => (rtQ.text = ev.target.value) });
+  ta.value = rtQ.text;
+  const sel = targetSelect("", rtQ.target || (S.exits[0] || {}).id || "direct", null, { "aria-label": "بفرست به", onchange: (ev) => (rtQ.target = ev.target.value) });
+  const err = h("p", { class: "form-error", role: "alert" });
+  const add = () => {
+    const p = parseQuick(ta.value);
+    if (p.bad.length) { err.textContent = "این‌ها دامنه یا IP نیستند: " + p.bad.join("، "); return; }
+    if (!p.domains.length && !p.ips.length) { err.textContent = "یک دامنه یا IP بنویسید."; return; }
+    // In one rule every condition must hold, so names and addresses go
+    // in separate rules (as 3x-ui needs too).
+    const add = [];
+    if (p.domains.length) add.push({ domains: p.domains, target: sel.value });
+    if (p.ips.length) add.push({ ips: p.ips, target: sel.value });
+    addRules(d, add, sel.value);
+    rtQ.text = "";
+    rtQ.target = sel.value;
+    toast("قانون اضافه شد؛ «ذخیره» را بزنید");
+    rtChanged();
+  };
+  return h("div", { class: "stack", style: "margin-top:.8rem" },
+    h("p", { class: "hint", style: "margin:0" }, "هر خط یک دامنه یا IP. زیردامنه‌ها هم حساب می‌شوند (youtube.com یعنی www.youtube.com و بقیه هم)."),
+    ta,
+    h("label", { class: "field" }, h("span", {}, "بفرست به"), sel),
+    err,
+    h("div", {}, h("button", { class: "pill dark", type: "button", onclick: add }, icon("plus"), "افزودن به قانون‌ها")));
+}
+
+// Ready rules from the HMray lists, one click each.
+function presetList(d) {
+  return h("div", { class: "preset-list" }, (S.presets || []).map((p) => {
+    const have = d.rules.some((r) => r.preset === p.id || r.name === p.name || r.name === p.name + " (IP)");
+    const sel = targetSelect("", p.target || (S.exits[0] || {}).id || "direct", null, { "aria-label": "خروجی " + p.name });
+    return h("div", { class: "preset" + (have ? " have" : "") },
+      h("b", {}, p.name),
+      have ? h("span", { class: "muted preset-have" }, "✓ در قانون‌ها هست")
+        : h("div", { class: "preset-act" }, sel, h("button", { class: "round small", type: "button", "aria-label": "افزودن " + p.name, title: "افزودن", onclick: () => {
+          const add = [];
+          if ((p.domains || []).length) add.push({ name: p.name, preset: p.id, domains: p.domains, target: sel.value });
+          if ((p.ips || []).length) add.push({ name: p.name + " (IP)", preset: p.id, ips: p.ips, target: sel.value });
+          if (p.protocol) add.push({ name: p.name, preset: p.id, protocols: [p.protocol], target: sel.value });
+          addRules(d, add, sel.value);
+          toast("«" + p.name + "» اضافه شد؛ «ذخیره» را بزنید");
+          rtChanged();
+        } }, icon("plus"))));
+  }));
 }
 
 function drawSaveBar() {
@@ -1098,45 +1227,51 @@ function drawSaveBar() {
   fill(slot, d.dirty ? h("div", { class: "savebar" },
     h("span", {}, "تغییرات ذخیره نشده‌اند."),
     h("button", { class: "pill ghost", type: "button", onclick: () => { RT = null; render(true); } }, "برگرداندن"),
-    h("button", { class: "pill dark", type: "button", onclick: (ev) => act(ev.currentTarget, async () => {
-      await api("PUT", "routing", { rules: d.rules, other: d.other, private_direct: d.private_direct, allow_private: d.allow_private });
+    h("button", { class: "pill yellow", type: "button", onclick: (ev) => act(ev.currentTarget, async () => {
+      await api("PUT", "routing", { rules: d.rules.map(({ preset, ...r }) => r), other: d.other, private_direct: d.private_direct, allow_private: d.allow_private });
       RT = null;
+      await refresh(true);
     }, "روتینگ ذخیره شد") }, "ذخیره")) : null);
 }
 
-// The rule sheet, with the fields 3x-ui has.
+// The rule sheet: what it matches and where it goes; the rest of
+// 3x-ui's fields under "more".
 function openRule(i) {
   const d = rtDraft();
-  const r = i >= 0 ? d.rules[i] : { target: "direct" };
+  const r = i >= 0 ? d.rules[i] : { target: (S.exits[0] || {}).id || "direct" };
   const dlg = $("#rule-dialog");
-  const list = (v) => (v || []).join(",\n");
+  const list = (v) => (v || []).join("\n");
   const ta = (name, label, val, ph, hint) => h("label", { class: "field" }, h("span", {}, label),
     h("textarea", { name, rows: 3, dir: "ltr", spellcheck: "false", placeholder: ph }, val), hint ? h("small", { class: "muted" }, hint) : null);
   const proxies = [{ id: "main", name: "پروکسی اصلی" }, ...(S.extra_proxies || [])];
+  const advanced = !!(r.ports || r.network || (r.protocols || []).length || (r.inbounds || []).length);
   const f = h("form", { class: "svc-edit" },
     h("div", { class: "row2" },
-      h("label", { class: "field" }, h("span", {}, "اسم (اختیاری)"), h("input", { name: "name", dir: "auto", maxlength: 60, value: r.name || "" })),
-      h("label", { class: "field" }, h("span", {}, "خروجی (Outbound)"), targetSelect("target", r.target))),
-    ta("domains", "دامنه (Domain)", list(r.domains), "myip.ms,\next:hmray.dat:game-ea,\ngeosite:youtube,\ndomain:example.com",
-      "با ویرگول یا خط جدا. myip.ms (هر جای اسم)، domain:، full:، regexp:، geosite:، ext:hmray.dat:..."),
-    ta("ips", "IP", list(r.ips), "1.2.3.0/24,\ngeoip:ir,\next:hmray-geoip.dat:telegram", "IP، CIDR، geoip:، geoip:private، ext:"),
-    h("p", { class: "hint", style: "margin:0" }, "مثل 3x-ui: همه‌ی بخش‌های پرشده‌ی یک قانون باید با هم درست باشند. برای «این دامنه‌ها یا این IPها» دو قانون جدا بسازید."),
-    h("div", { class: "row2" },
-      h("label", { class: "field" }, h("span", {}, "پورت (Port)"), h("input", { name: "ports", dir: "ltr", placeholder: "443,1000-2000", value: r.ports || "" })),
-      h("label", { class: "field" }, h("span", {}, "شبکه (Network)"),
-        h("select", { name: "network" },
-          h("option", { value: "", selected: !r.network }, "TCP,UDP"),
-          h("option", { value: "tcp", selected: r.network === "tcp" }, "TCP"),
-          h("option", { value: "udp", selected: r.network === "udp" }, "UDP")))),
-    h("fieldset", { class: "field checks" }, h("legend", {}, "پروتکل (Protocol)"),
-      Object.entries(PROTO).map(([v, l]) => h("label", { class: "check" }, h("input", { type: "checkbox", name: "proto", value: v, checked: (r.protocols || []).includes(v) }), h("span", {}, l)))),
-    h("fieldset", { class: "field checks" }, h("legend", {}, "ورودی (Inbound، مثل inboundTag؛ هیچ = همه)"),
-      proxies.map((p) => h("label", { class: "check" }, h("input", { type: "checkbox", name: "inb", value: p.id, checked: (r.inbounds || []).includes(p.id) }), h("span", {}, p.name)))),
+      h("label", { class: "field" }, h("span", {}, "اسم (اختیاری)"), h("input", { name: "name", dir: "auto", maxlength: 60, value: r.name || "", placeholder: "مثلاً سایت‌های کاری" })),
+      h("label", { class: "field" }, h("span", {}, "بفرست به"), targetSelect("target", r.target))),
+    ta("domains", "دامنه‌ها", list(r.domains), "youtube.com\ndomain:example.com\nfull:api.example.com\ngeosite:netflix\next:hmray.dat:telegram",
+      "هر خط یکی. youtube.com یعنی خودش و زیردامنه‌هایش؛ full: فقط خود اسم؛ geosite: و ext:hmray.dat: فهرست‌های آماده."),
+    ta("ips", "IPها", list(r.ips), "1.2.3.4\n91.108.4.0/22\ngeoip:ir", "IP، رنج CIDR، geoip:ir یا ext:hmray-geoip.dat:telegram"),
+    h("p", { class: "hint", style: "margin:0" }, "اگر هم دامنه و هم IP بنویسید، اتصال باید با هر دو جور باشد. برای «این دامنه‌ها یا این IPها» دو قانون بسازید (افزودن سریع خودش این کار را می‌کند)."),
+    h("details", { class: "rule-adv", open: advanced },
+      h("summary", {}, "شرط‌های بیشتر (پورت، شبکه، پروتکل، ورودی)"),
+      h("div", { class: "stack" },
+        h("div", { class: "row2" },
+          h("label", { class: "field" }, h("span", {}, "پورت"), h("input", { name: "ports", dir: "ltr", placeholder: "443,1000-2000", value: r.ports || "" })),
+          h("label", { class: "field" }, h("span", {}, "شبکه"),
+            h("select", { name: "network" },
+              h("option", { value: "", selected: !r.network }, "TCP و UDP"),
+              h("option", { value: "tcp", selected: r.network === "tcp" }, "فقط TCP"),
+              h("option", { value: "udp", selected: r.network === "udp" }, "فقط UDP")))),
+        h("fieldset", { class: "field checks" }, h("legend", {}, "پروتکل (از اول اتصال شناخته می‌شود)"),
+          Object.entries(PROTO).map(([v, l]) => h("label", { class: "check" }, h("input", { type: "checkbox", name: "proto", value: v, checked: (r.protocols || []).includes(v) }), h("span", {}, l)))),
+        h("fieldset", { class: "field checks" }, h("legend", {}, "فقط برای این ورودی‌ها (هیچ = همه)"),
+          proxies.map((p) => h("label", { class: "check" }, h("input", { type: "checkbox", name: "inb", value: p.id, checked: (r.inbounds || []).includes(p.id) }), h("span", {}, p.name)))))),
     h("p", { class: "form-error", role: "alert" }),
     h("div", { class: "actions" },
       h("button", { class: "pill dark", type: "submit" }, i >= 0 ? "اعمال" : "افزودن"),
       h("button", { class: "pill ghost", type: "button", "data-close": "" }, "انصراف"),
-      h("small", { class: "muted" }, "بعد «ذخیره» را در بالای صفحه بزنید.")));
+      i >= 0 ? h("button", { class: "pill ghost danger", type: "button", onclick: () => { d.rules.splice(i, 1); dlg.close(); rtChanged(); } }, "حذف قانون") : null));
   f.addEventListener("submit", (ev) => {
     ev.preventDefault();
     const split = (s) => s.split(/[,\n،]/).map((x) => x.trim()).filter(Boolean);
@@ -1144,50 +1279,22 @@ function openRule(i) {
       ports: f.ports.value.trim(), network: f.network.value,
       protocols: $$("[name=proto]:checked", f).map((x) => x.value), inbounds: $$("[name=inb]:checked", f).map((x) => x.value) };
     if (!nr.domains.length && !nr.ips.length && !nr.ports && !nr.network && !nr.protocols.length && !nr.inbounds.length) {
-      $(".form-error", f).textContent = "دست‌کم یک شرط لازم است.";
+      $(".form-error", f).textContent = "دست‌کم یک دامنه، IP یا شرط دیگر لازم است.";
       return;
     }
-    if (i >= 0) d.rules[i] = nr; else d.rules.push(nr);
+    if (i >= 0) d.rules[i] = nr; else addRules(d, [nr], nr.target);
     dlg.close();
     rtChanged();
   });
   fill($("#rule-body"),
-    h("div", { class: "sheet-head" }, h("h2", { id: "rule-dialog-title" }, i >= 0 ? "قانون " + fa(i + 1) : "قانون تازه"),
+    h("div", { class: "sheet-head" }, h("h2", { id: "rule-dialog-title" }, i >= 0 ? "ویرایش قانون" : "قانون تازه"),
       h("button", { class: "round small", type: "button", "data-close": "", "aria-label": "بستن" }, icon("close"))),
     f);
   if (!dlg.open) dlg.showModal();
 }
 
-// Ready rules from the HMray lists.
-function openPresets() {
-  const d = rtDraft();
-  const dlg = $("#rule-dialog");
-  dlg.addEventListener("close", () => { if (view === "routing") render(true); }, { once: true });
-  fill($("#rule-body"),
-    h("div", { class: "sheet-head" }, h("h2", { id: "rule-dialog-title" }, "دسته‌های آماده"),
-      h("button", { class: "round small", type: "button", "data-close": "", "aria-label": "بستن" }, icon("close"))),
-    h("p", { class: "hint" }, "هر کدام یک قانون می‌سازد که بعد قابل ویرایش است. مسدودها بالای جدول می‌روند، بقیه پایینش."),
-    h("div", { class: "stack" }, (S.presets || []).map((p) => {
-      const sel = targetSelect("", p.target || "direct");
-      return h("div", { class: "toggle-row" },
-        h("span", {}, h("b", {}, p.name), h("small", { class: "ltr", dir: "ltr" }, [...(p.domains || []), ...(p.ips || []), p.protocol ? "protocol:" + p.protocol : ""].filter(Boolean).join(", "))),
-        h("div", { class: "actions-inline" }, sel, h("button", { class: "pill", type: "button", onclick: () => {
-          // In one rule every condition must hold, so names and addresses
-          // go in separate rules (as 3x-ui needs too).
-          const add = [];
-          if ((p.domains || []).length) add.push({ name: p.name, domains: p.domains, target: sel.value });
-          if ((p.ips || []).length) add.push({ name: p.name + " (IP)", ips: p.ips, target: sel.value });
-          if (p.protocol) add.push({ name: p.name, protocols: [p.protocol], target: sel.value });
-          if (sel.value === "block") d.rules.unshift(...add); else d.rules.push(...add);
-          toast("«" + p.name + "» اضافه شد؛ ذخیره را بزنید");
-          d.dirty = true;
-        } }, "افزودن")));
-    })),
-    h("div", { class: "actions", style: "margin-top:1rem" }, h("button", { class: "pill dark", type: "button", onclick: () => { dlg.close(); render(true); } }, "تمام")));
-  if (!dlg.open) dlg.showModal();
-}
-
 // Where would this go? With unsaved edits, the edited table is tried.
+// The step that decided lights up in the path.
 const rtT = { host: "", port: "", network: "tcp", proxy: "main" };
 function testerCard() {
   const d = rtDraft();
@@ -1199,28 +1306,33 @@ function testerCard() {
     [{ id: "main", name: "پروکسی اصلی" }, ...(S.extra_proxies || [])].map((p) => h("option", { value: p.id, selected: rtT.proxy === p.id }, p.name)));
   const out = h("div", { class: "test-out", "aria-live": "polite" });
   const run = async () => {
+    $$(".rtv .hit").forEach((x) => x.classList.remove("hit"));
     fill(out, "…");
     try {
       const body = { host: host.value, port: Number(port.value) || 0, network: net.value, proxy: prx.value };
-      if (d.dirty) body.rules = d.rules;
+      if (d.dirty) body.rules = d.rules.map(({ preset, ...r }) => r);
       const r = await api("POST", "routing/test", body);
       const dd = r.decision, [kind, v] = dd.rule.split(":");
-      let why = { private: "آدرس داخلی سرور", exit: "این پروکسی روی یک خروجی است", default: "بقیه‌ی ترافیک" }[kind];
-      if (kind === "service") why = v === "ai" ? "سایت هوش مصنوعی" : "سرویس " + ((S.services.find((s) => s.id === v) || { name: v }).name);
+      let why = { private: "آدرس داخلی سرور", exit: "این پروکسی خروجی ثابت دارد", default: "بقیه‌ی ترافیک (به هیچ قانونی نخورد)" }[kind];
+      let el = $(`.rtv [data-step="${kind}"]`);
+      if (kind === "service") why = v === "ai" ? "سایت هوش مصنوعی" : v === "gemini-quic" ? "QUIC گوگل (تا با TCP بیاید)" : "سرویس " + ((S.services.find((s) => s.id === v) || { name: v }).name);
       if (kind === "rule") {
         const n = d.rules.findIndex((x) => x.id === v);
-        why = "قانون " + (n >= 0 ? fa(n + 1) + (d.rules[n].name ? " (" + d.rules[n].name + ")" : "") : "");
+        why = n >= 0 ? "قانون «" + ruleTitle(d.rules[n], n) + "»" : "یک قانون";
+        el = n >= 0 ? $(`.rtv [data-rule="${v}"]`) : el;
       }
-      fill(out, h("b", {}, why), " ← ", targetLabel(dd.target),
-        r.up === false ? h("small", { class: "bad" }, " این خروجی الان قطع است؛ اتصال برقرار نمی‌شود.") : null,
-        r.dns ? h("small", { class: "muted" }, r.dns === "ir" ? " · با DNS ایران resolve می‌شود" : " · با DNS معمول resolve می‌شود") : null,
-        d.dirty ? h("small", { class: "muted" }, " · با تغییرات ذخیره‌نشده") : null);
+      if (el) { el.classList.add("hit"); el.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+      fill(out, h("div", { class: "verdict" }, h("span", {}, why), h("span", { class: "arrow" }, "←"), targetLabel(dd.target)),
+        r.up === false ? h("small", { class: "bad" }, "این خروجی الان قطع است؛ اتصال برقرار نمی‌شود.") : null,
+        r.dns ? h("small", { class: "muted" }, r.dns === "ir" ? "اسمش با DNS ایران resolve می‌شود." : "اسمش با DNS معمول resolve می‌شود.") : null,
+        d.dirty ? h("small", { class: "muted" }, "با تغییرات ذخیره‌نشده امتحان شد.") : null);
     } catch (e) { fill(out, h("span", { class: "bad" }, e.message)); }
   };
   host.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); run(); } });
   return h("div", { class: "stack", style: "margin-top:.8rem" },
-    host, h("div", { class: "row3" }, port, net, prx),
-    h("div", {}, h("button", { class: "pill dark", type: "button", onclick: run }, "امتحان کن")), out);
+    h("div", { class: "ask-row" }, host, h("button", { class: "pill dark", type: "button", onclick: run }, "امتحان کن")),
+    h("details", { class: "flow-more" }, h("summary", {}, "پورت، شبکه، ورودی"), h("div", { class: "row3" }, port, net, prx)),
+    out);
 }
 
 function dnsCard() {
@@ -1463,7 +1575,8 @@ function updateCardBody() {
   else line = h("p", { class: "note" }, "هنوز بررسی نشده.");
   const check = h("button", { class: "pill", type: "button", disabled: busy, onclick: (ev) => act(ev.currentTarget, async () => {
     S.update = await api("POST", "update/check");
-    toast(S.update.newer ? "نسخه‌ی تازه پیدا شد: " + S.update.latest : "به‌روز است");
+    if (S.update.newer) { try { localStorage.removeItem(UPD_KEY); } catch {} updAsked = ""; updateModal(); }
+    else toast("به‌روز است");
   }) }, "بررسی");
   const apply = u.newer && u.can
     ? h("button", { class: "pill dark", type: "button", disabled: busy, onclick: (ev) => act(ev.currentTarget, async () => {
@@ -1490,6 +1603,39 @@ function updateBanner() {
   if (!u.newer || view === "settings") return null;
   return h("a", { class: "note update-banner", href: "#settings" }, h("i", { class: "dot ok" }),
     "نسخه‌ی تازه‌ی NeoExit آماده است: ", ltr(u.latest), h("span", { class: "go" }, "به‌روزرسانی ←"));
+}
+
+// A new version opens a sheet once; "later" keeps it shut until a newer
+// one comes out (the banner and Settings still show it).
+const UPD_KEY = "neoexit-update-seen";
+let updAsked = "";
+function updateModal() {
+  const u = S.update, d = $("#update-dialog");
+  if (!u.newer || !u.latest || u.state || d.open || updAsked === u.latest || $$("dialog[open]").length) return;
+  let seen = "";
+  try { seen = localStorage.getItem(UPD_KEY) || ""; } catch {}
+  if (seen === u.latest) return;
+  updAsked = u.latest;
+  const later = () => { try { localStorage.setItem(UPD_KEY, u.latest); } catch {} };
+  d.addEventListener("close", later, { once: true });
+  fill($("#update-body"),
+    h("div", { class: "sheet-head" }, h("h2", { id: "update-dialog-title" }, "نسخه‌ی تازه آمد"),
+      h("button", { class: "round small", type: "button", "data-close": "", "aria-label": "بستن" }, icon("close"))),
+    h("div", { class: "upd-ver" }, ltr(u.current, "old"), h("span", { class: "muted" }, "←"), ltr(u.latest, "new")),
+    h("p", { class: "muted", style: "font-size:.86rem;line-height:1.8" }, u.can
+      ? "با یک کلیک دانلود، بررسی و نصب می‌شود و NeoExit چند ثانیه بعد با نسخه‌ی تازه برمی‌گردد. تنظیمات دست نمی‌خورد."
+      : "این نصب خودش به‌روز نمی‌شود؛ دستور نصب را دوباره روی سرور اجرا کنید."),
+    u.notes ? h("pre", { class: "notes", dir: "auto" }, u.notes) : null,
+    h("div", { class: "sheet-actions" },
+      u.can ? h("button", { class: "pill dark", type: "button", onclick: (ev) => act(ev.currentTarget, async () => {
+        S.update = await api("POST", "update/apply");
+        d.close();
+        location.hash = "#settings";
+        poll();
+      }, "دانلود شروع شد") }, "به‌روزرسانی به " + u.latest) : null,
+      u.url ? h("a", { class: "pill", href: u.url, target: "_blank", rel: "noopener noreferrer" }, "تغییرات در GitHub") : null,
+      h("button", { class: "pill ghost", type: "button", "data-close": "" }, "بعداً")));
+  d.showModal();
 }
 
 // After a restart into a new version, say so once.
